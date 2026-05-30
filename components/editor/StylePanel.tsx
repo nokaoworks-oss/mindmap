@@ -1,0 +1,240 @@
+"use client";
+
+import { useMapStore } from "@/lib/store/mapStore";
+import type { MindDoc, MindNode, NodeStyle } from "@/lib/editor/types";
+import { docRoots } from "@/lib/editor/types";
+import { getTheme } from "@/lib/editor/themes";
+
+const ICONS = ["⭐", "✅", "❗", "💡", "🔥", "📌", "❤️", "⚠️", "🎯", "📝", "🚀", "🔖"];
+const SHAPES: { value: NonNullable<NodeStyle["shape"]>; label: string }[] = [
+  { value: "rounded", label: "角丸" },
+  { value: "rect", label: "四角" },
+  { value: "pill", label: "丸型" },
+  { value: "underline", label: "下線" },
+];
+const PALETTE = ["#6366f1", "#16a34a", "#ea580c", "#db2777", "#0891b2", "#9333ea", "#dc2626", "#64748b"];
+
+function findNode(node: MindNode, id: string): MindNode | null {
+  if (node.id === id) return node;
+  for (const c of node.children) {
+    const r = findNode(c, id);
+    if (r) return r;
+  }
+  return null;
+}
+
+function findInDoc(doc: MindDoc, id: string): MindNode | null {
+  for (const root of docRoots(doc)) {
+    const r = findNode(root, id);
+    if (r) return r;
+  }
+  return null;
+}
+
+function BoundaryEditor({ id }: { id: string }) {
+  const doc = useMapStore((s) => s.doc);
+  const updateBoundary = useMapStore((s) => s.updateBoundary);
+  const removeBoundary = useMapStore((s) => s.removeBoundary);
+  const boundary = doc.boundaries?.find((b) => b.id === id);
+  if (!boundary) return <aside className="w-64 shrink-0 border-l border-gray-200 bg-white" />;
+
+  return (
+    <aside className="w-64 shrink-0 border-l border-gray-200 bg-white p-4">
+      <h3 className="mb-3 text-sm font-semibold text-gray-700">枠線 (Boundary)</h3>
+      <label className="mb-1 block text-sm text-gray-600">ラベル</label>
+      <input
+        value={boundary.label ?? ""}
+        placeholder="例: 第1章"
+        onChange={(e) => updateBoundary(id, { label: e.target.value })}
+        className="mb-3 w-full rounded border border-gray-300 px-2 py-1 text-sm focus:border-blue-500 focus:outline-none"
+      />
+      <div className="mb-1 text-sm text-gray-600">色</div>
+      <div className="mb-4 flex flex-wrap gap-1">
+        {PALETTE.map((c) => (
+          <button
+            key={c}
+            onClick={() => updateBoundary(id, { color: c })}
+            className={`h-7 w-7 rounded-full border-2 ${boundary.color === c ? "border-gray-800" : "border-transparent"}`}
+            style={{ background: c }}
+          />
+        ))}
+      </div>
+      <button onClick={() => removeBoundary(id)} className="w-full rounded border border-red-200 py-1.5 text-sm text-red-600 hover:bg-red-50">
+        枠線を削除
+      </button>
+    </aside>
+  );
+}
+
+function RelationEditor({ id }: { id: string }) {
+  const doc = useMapStore((s) => s.doc);
+  const updateRelation = useMapStore((s) => s.updateRelation);
+  const removeRelation = useMapStore((s) => s.removeRelation);
+  const rel = doc.relations?.find((r) => r.id === id);
+  if (!rel) return <aside className="w-64 shrink-0 border-l border-gray-200 bg-white" />;
+  return (
+    <aside className="w-64 shrink-0 border-l border-gray-200 bg-white p-4">
+      <h3 className="mb-3 text-sm font-semibold text-gray-700">関連線</h3>
+      <label className="mb-1 block text-sm text-gray-600">ラベル</label>
+      <input
+        value={rel.label ?? ""}
+        placeholder="例: 影響する"
+        onChange={(e) => updateRelation(id, { label: e.target.value })}
+        className="mb-3 w-full rounded border border-gray-300 px-2 py-1 text-sm focus:border-blue-500 focus:outline-none"
+      />
+      <div className="mb-1 text-sm text-gray-600">色</div>
+      <div className="mb-3 flex flex-wrap gap-1">
+        {PALETTE.map((c) => (
+          <button key={c} onClick={() => updateRelation(id, { color: c })} className={`h-7 w-7 rounded-full border-2 ${rel.color === c ? "border-gray-800" : "border-transparent"}`} style={{ background: c }} />
+        ))}
+      </div>
+      <div className="mb-1 text-sm text-gray-600">線の種類</div>
+      <div className="mb-3 flex gap-2">
+        <button
+          onClick={() => updateRelation(id, { dashed: false })}
+          className={`flex-1 rounded border py-1.5 text-sm ${rel.dashed === false ? "border-blue-500 bg-blue-50 text-blue-700" : "border-gray-200"}`}
+        >
+          ── 実線
+        </button>
+        <button
+          onClick={() => updateRelation(id, { dashed: true })}
+          className={`flex-1 rounded border py-1.5 text-sm ${rel.dashed !== false ? "border-blue-500 bg-blue-50 text-blue-700" : "border-gray-200"}`}
+        >
+          ┄ 点線
+        </button>
+      </div>
+      <p className="mb-3 text-xs text-gray-400">線を選択するとハンドル（○）が出ます。ドラッグで角度を調整できます。</p>
+      <button onClick={() => removeRelation(id)} className="w-full rounded border border-red-200 py-1.5 text-sm text-red-600 hover:bg-red-50">
+        関連線を削除
+      </button>
+    </aside>
+  );
+}
+
+function SummaryEditor({ id }: { id: string }) {
+  const doc = useMapStore((s) => s.doc);
+  const updateSummary = useMapStore((s) => s.updateSummary);
+  const removeSummary = useMapStore((s) => s.removeSummary);
+  const s = doc.summaries?.find((x) => x.id === id);
+  if (!s) return <aside className="w-64 shrink-0 border-l border-gray-200 bg-white" />;
+  return (
+    <aside className="w-64 shrink-0 border-l border-gray-200 bg-white p-4">
+      <h3 className="mb-3 text-sm font-semibold text-gray-700">要約</h3>
+      <label className="mb-1 block text-sm text-gray-600">ラベル</label>
+      <input
+        value={s.label ?? ""}
+        placeholder="例: まとめ"
+        onChange={(e) => updateSummary(id, { label: e.target.value })}
+        className="mb-3 w-full rounded border border-gray-300 px-2 py-1 text-sm focus:border-blue-500 focus:outline-none"
+      />
+      <div className="mb-1 text-sm text-gray-600">色</div>
+      <div className="mb-4 flex flex-wrap gap-1">
+        {PALETTE.map((c) => (
+          <button key={c} onClick={() => updateSummary(id, { color: c })} className={`h-7 w-7 rounded-full border-2 ${s.color === c ? "border-gray-800" : "border-transparent"}`} style={{ background: c }} />
+        ))}
+      </div>
+      <button onClick={() => removeSummary(id)} className="w-full rounded border border-red-200 py-1.5 text-sm text-red-600 hover:bg-red-50">
+        要約を削除
+      </button>
+    </aside>
+  );
+}
+
+export default function StylePanel() {
+  const selectedIds = useMapStore((s) => s.selectedIds);
+  const boundarySelectedId = useMapStore((s) => s.boundarySelectedId);
+  const relationSelectedId = useMapStore((s) => s.relationSelectedId);
+  const summarySelectedId = useMapStore((s) => s.summarySelectedId);
+  const doc = useMapStore((s) => s.doc);
+  const setNodeStyle = useMapStore((s) => s.setNodeStyle);
+  const clearNodeStyle = useMapStore((s) => s.clearNodeStyle);
+  const setIcon = useMapStore((s) => s.setIcon);
+
+  if (boundarySelectedId) return <BoundaryEditor id={boundarySelectedId} />;
+  if (relationSelectedId) return <RelationEditor id={relationSelectedId} />;
+  if (summarySelectedId) return <SummaryEditor id={summarySelectedId} />;
+
+  if (!selectedIds.length) {
+    return (
+      <aside className="w-64 shrink-0 border-l border-gray-200 bg-white p-4 text-sm text-gray-400">
+        ノードを選択するとスタイルを編集できます。複数選択して「枠で囲む」も可能です。
+      </aside>
+    );
+  }
+
+  // display values come from the first selected node; edits apply to all selected.
+  const node = findInDoc(doc, selectedIds[0]);
+  if (!node) return <aside className="w-64 shrink-0 border-l border-gray-200 bg-white" />;
+
+  const apply = (style: NodeStyle) => selectedIds.forEach((id) => setNodeStyle(id, style));
+  const theme = getTheme(doc.theme);
+  const isRoot = doc.root.id === node.id;
+  const base = isRoot ? theme.rootStyle : theme.nodeStyle;
+  const st = node.style ?? {};
+  const bg = st.background ?? base.background ?? "#ffffff";
+  const color = st.color ?? base.color ?? "#1f2937";
+  const lineColor = st.lineColor ?? theme.linkColor ?? "#9ca3af";
+  const fontSize = st.fontSize ?? base.fontSize ?? 15;
+  const shape = st.shape ?? base.shape ?? "rounded";
+
+  const row = "flex items-center justify-between gap-2 py-1.5";
+
+  return (
+    <aside className="w-64 shrink-0 overflow-y-auto border-l border-gray-200 bg-white p-4">
+      <h3 className="mb-3 text-sm font-semibold text-gray-700">
+        スタイル{selectedIds.length > 1 ? ` (${selectedIds.length}件)` : ""}
+      </h3>
+
+      <div className={row}>
+        <span className="text-sm text-gray-600">背景色</span>
+        <input type="color" value={bg} onChange={(e) => apply({ background: e.target.value })} className="h-7 w-10 cursor-pointer rounded border" />
+      </div>
+      <div className={row}>
+        <span className="text-sm text-gray-600">文字色</span>
+        <input type="color" value={color} onChange={(e) => apply({ color: e.target.value })} className="h-7 w-10 cursor-pointer rounded border" />
+      </div>
+      <div className={row}>
+        <span className="text-sm text-gray-600">線の色</span>
+        <input type="color" value={lineColor} onChange={(e) => apply({ lineColor: e.target.value })} className="h-7 w-10 cursor-pointer rounded border" title="このノードに入る線の色" />
+      </div>
+      <div className={row}>
+        <span className="text-sm text-gray-600">文字サイズ</span>
+        <input type="range" min={11} max={28} value={fontSize} onChange={(e) => apply({ fontSize: Number(e.target.value) })} className="w-28" />
+      </div>
+      <div className={row}>
+        <span className="text-sm text-gray-600">形状</span>
+        <select value={shape} onChange={(e) => apply({ shape: e.target.value as NodeStyle["shape"] })} className="rounded border border-gray-200 px-2 py-1 text-sm">
+          {SHAPES.map((s) => (
+            <option key={s.value} value={s.value}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="mt-3">
+        <div className="mb-1 text-sm text-gray-600">アイコン</div>
+        <div className="flex flex-wrap gap-1">
+          {ICONS.map((ic) => (
+            <button
+              key={ic}
+              onClick={() => selectedIds.forEach((id) => setIcon(id, node.icon === ic ? undefined : ic))}
+              className={`flex h-8 w-8 items-center justify-center rounded border text-lg hover:bg-gray-50 ${
+                node.icon === ic ? "border-blue-500 bg-blue-50" : "border-gray-200"
+              }`}
+            >
+              {ic}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <button
+        onClick={() => selectedIds.forEach((id) => { clearNodeStyle(id); setIcon(id, undefined); })}
+        className="mt-4 w-full rounded border border-gray-200 py-1.5 text-sm text-gray-600 hover:bg-gray-50"
+      >
+        スタイルをリセット
+      </button>
+    </aside>
+  );
+}
