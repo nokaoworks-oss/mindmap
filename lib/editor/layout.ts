@@ -32,9 +32,9 @@ export interface LayoutResult {
 const PADDING_X = 16;
 const PADDING_Y = 9;
 const MIN_WIDTH = 60;
-const MAX_WIDTH = 520;
-const H_LEVEL_GAP = 90;
-const V_LEVEL_GAP = 70;
+const MAX_WIDTH = 760;
+const H_LEVEL_GAP = 100;
+const V_LEVEL_GAP = 84;
 
 // Measure text width with a real canvas so CJK / mixed strings size correctly (the old
 // char-count heuristic underestimated wide glyphs, causing text to spill out of the node).
@@ -53,20 +53,90 @@ function measureLine(text: string, fontSize: number, fontWeight: number): number
   return w;
 }
 
-export function estimateNodeSize(node: MindNode): { width: number; height: number } {
+const WRAP_WIDTH = 520; // max text content width (px) before wrapping to a new line
+
+// Wrap node text into display lines: honors explicit \n, then breaks long lines at WRAP_WIDTH.
+// Works for CJK (break anywhere) and latin (prefer breaking at spaces).
+export function wrapNodeText(node: MindNode): string[] {
   const fontSize = node.style?.fontSize ?? 15;
   const fontWeight = node.style?.fontWeight ?? 400;
-  const text = node.text || " ";
-  const rawLines = text.split("\n");
   const iconW = node.icon ? fontSize * 1.4 : 0;
-  let longest = 0;
-  rawLines.forEach((ln, i) => {
-    const w = measureLine(ln || " ", fontSize, fontWeight) + (i === 0 ? iconW : 0);
-    longest = Math.max(longest, w);
+  const out: string[] = [];
+  const paras = (node.text || " ").split("\n");
+  paras.forEach((para, pIdx) => {
+    const limit = WRAP_WIDTH - (pIdx === 0 ? iconW : 0);
+    if (measureLine(para, fontSize, fontWeight) <= limit) {
+      out.push(para);
+      return;
+    }
+    let cur = "";
+    let lastSpace = -1; // index in cur where we could break (after a space)
+    for (const ch of para) {
+      const test = cur + ch;
+      if (measureLine(test, fontSize, fontWeight) > limit && cur) {
+        if (lastSpace > 0 && /\s/.test(ch) === false) {
+          // break at the last space for latin words
+          out.push(cur.slice(0, lastSpace).trimEnd());
+          cur = cur.slice(lastSpace).trimStart() + ch;
+        } else {
+          out.push(cur);
+          cur = ch;
+        }
+        lastSpace = -1;
+      } else {
+        cur = test;
+        if (/\s/.test(ch)) lastSpace = cur.length - 1;
+      }
+    }
+    if (cur) out.push(cur);
   });
-  const width = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.ceil(longest) + PADDING_X * 2));
-  const height = rawLines.length * Math.round(fontSize * 1.4) + PADDING_Y * 2;
-  return { width, height };
+  return out.length ? out : [" "];
+}
+
+const IMG_MAX_W = 200; // max displayed image width inside a node
+const IMG_TEXT_GAP = 6;
+
+export interface NodeContent {
+  width: number;
+  height: number;
+  imgW: number;
+  imgH: number;
+  lines: string[];
+  hasText: boolean;
+  lineH: number;
+  fontSize: number;
+  fontWeight: number;
+}
+
+// Single source of truth for a node's content layout (image on top + wrapped text below).
+export function measureNode(node: MindNode): NodeContent {
+  const fontSize = node.style?.fontSize ?? 15;
+  const fontWeight = node.style?.fontWeight ?? 400;
+  const lineH = Math.round(fontSize * 1.4);
+  const iconW = node.icon ? fontSize * 1.4 : 0;
+  const lines = wrapNodeText(node);
+  const hasText = !(lines.length === 1 && lines[0].trim() === "");
+  let textW = 0;
+  lines.forEach((ln, i) => {
+    textW = Math.max(textW, measureLine(ln || " ", fontSize, fontWeight) + (i === 0 ? iconW : 0));
+  });
+  let imgW = 0, imgH = 0;
+  if (node.image && node.image.w > 0) {
+    imgW = Math.min(IMG_MAX_W, node.image.w);
+    imgH = Math.round((imgW * node.image.h) / node.image.w);
+  }
+  const contentW = Math.max(hasText ? textW : 0, imgW);
+  const width = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.ceil(contentW) + PADDING_X * 2));
+  const textH = hasText ? lines.length * lineH : 0;
+  const gap = imgH && textH ? IMG_TEXT_GAP : 0;
+  const inner = imgH + gap + textH;
+  const height = (inner > 0 ? inner : lineH) + PADDING_Y * 2;
+  return { width, height, imgW, imgH, lines, hasText, lineH, fontSize, fontWeight };
+}
+
+export function estimateNodeSize(node: MindNode): { width: number; height: number } {
+  const c = measureNode(node);
+  return { width: c.width, height: c.height };
 }
 
 interface Placed {
@@ -181,12 +251,12 @@ function layoutDirectional(
     const childType = child.layout ?? type;
     const bi = depth === 0 ? i : branchIndex;
     const sub = layoutSubtree(child, childType, depth + 1, bi);
-    return { child, sub, bounds: boundsOf(sub) };
+    return { child, sub, bounds: boundsOf(sub), cs: estimateNodeSize(child) };
   });
 
   const elbow = connStyleOf(type).startsWith("elbow");
   const levelGap = orient === "h" ? H_LEVEL_GAP : V_LEVEL_GAP;
-  const slotGap = orient === "h" ? (elbow ? 12 : 22) : 44;
+  const slotGap = orient === "h" ? (elbow ? 20 : 30) : 54;
   const crossExtents = childLayouts.map(({ bounds }) =>
     orient === "h" ? bounds.maxY - bounds.minY : bounds.maxX - bounds.minX
   );
@@ -194,19 +264,21 @@ function layoutDirectional(
   // "start": stack children beginning at the parent's near edge (outline/tree style).
   // "center": center the whole block on the parent (mindmap / org chart style).
   let crossCursor = align === "start" ? (orient === "h" ? rootSize.height / 2 : rootSize.width / 2) : -totalCross / 2;
-  const mainOffset = (orient === "h" ? rootSize.width : rootSize.height) / 2 + levelGap;
+  // Children are aligned by their LEADING EDGE (the edge facing the parent), not their centers,
+  // so wide/tall nodes don't extend back toward the parent and overlap the connector spine.
+  const lead = (orient === "h" ? rootSize.width : rootSize.height) / 2 + levelGap;
 
-  childLayouts.forEach(({ sub, bounds }, i) => {
+  childLayouts.forEach(({ sub, bounds, cs }, i) => {
     const crossSize = crossExtents[i];
     const crossCenter = crossCursor + crossSize / 2;
     crossCursor += crossSize + slotGap;
-    // align the subtree's bounding-box center onto the slot center (NOT the root) so the
-    // full footprint stays inside its slot even for one-sided layouts (timeline/org/fishbone).
     const boundsCenterCross = orient === "h" ? (bounds.minY + bounds.maxY) / 2 : (bounds.minX + bounds.maxX) / 2;
     if (orient === "h") {
-      translate(sub, mainOffset * sign, crossCenter - boundsCenterCross);
+      const cx = sign > 0 ? lead + cs.width / 2 : -lead - cs.width / 2; // child left/right edge at `lead`
+      translate(sub, cx, crossCenter - boundsCenterCross);
     } else {
-      translate(sub, crossCenter - boundsCenterCross, mainOffset * sign);
+      const cy = sign > 0 ? lead + cs.height / 2 : -lead - cs.height / 2; // child top/bottom edge at `lead`
+      translate(sub, crossCenter - boundsCenterCross, cy);
     }
     sub.forEach((p, k) => placed.set(k, p));
   });
@@ -298,7 +370,7 @@ function boundsOf(placed: PlacedMap) {
 //  - elbow-v: drop vertically from parent, rounded corner, then horizontal to child (tree/org)
 //  - elbow-h: horizontal from parent, rounded corner, then to child (horizontal timeline)
 //  - line   : straight segment (fishbone ribs)
-function connector(p: Placed, c: Placed, style: ConnStyle): string {
+function connector(p: Placed, c: Placed, style: ConnStyle, sharp: boolean): string {
   const dx = c.x - p.x;
   const dy = c.y - p.y;
 
@@ -311,29 +383,31 @@ function connector(p: Placed, c: Placed, style: ConnStyle): string {
     return `M${sx},${sy} L${tx},${ty}`;
   }
 
-  if (style === "elbow-v") {
-    // exit parent's bottom/top, vertical run, rounded corner, horizontal into child's side
+  // a "sharp" theme renders mind-map curves as right-angle elbows too
+  let s = style;
+  if (sharp && s === "curve") s = Math.abs(dx) >= Math.abs(dy) ? "elbow-h" : "elbow-v";
+
+  if (s === "elbow-v") {
+    // exit parent's bottom/top, vertical run, corner, horizontal into child's side
     const down = dy >= 0;
     const sy = p.y + (down ? p.height / 2 : -p.height / 2);
     const fromLeft = c.x >= p.x;
     const tx = c.x + (fromLeft ? -c.width / 2 : c.width / 2);
     const ty = c.y;
-    const r = Math.min(12, Math.abs(c.x - p.x) / 2, Math.abs(ty - sy) / 2);
-    if (r < 2) return `M${p.x},${sy} L${c.x},${ty}`; // nearly aligned → straight
+    const r = sharp ? 0 : Math.min(12, Math.abs(c.x - p.x) / 2, Math.abs(ty - sy) / 2);
+    if (r < 2) return `M${p.x},${sy} L${p.x},${ty} L${tx},${ty}`; // sharp / aligned → hard corner
     const dirX = fromLeft ? 1 : -1;
     const dirY = down ? 1 : -1;
     return `M${p.x},${sy} L${p.x},${ty - dirY * r} Q${p.x},${ty} ${p.x + dirX * r},${ty} L${tx},${ty}`;
   }
 
-  if (style === "elbow-h") {
+  if (s === "elbow-h") {
     const right = dx >= 0;
     const sx = p.x + (right ? p.width / 2 : -p.width / 2);
     const ty = c.y;
-    const cyTop = c.y - c.height / 2;
     const tyTo = c.y + (dy >= 0 ? -c.height / 2 : c.height / 2);
-    void cyTop;
-    const r = Math.min(12, Math.abs(c.x - p.x) / 2, Math.abs(ty - p.y) / 2);
-    if (r < 2) return `M${sx},${p.y} L${c.x},${tyTo}`;
+    const r = sharp ? 0 : Math.min(12, Math.abs(c.x - p.x) / 2, Math.abs(ty - p.y) / 2);
+    if (r < 2) return `M${sx},${p.y} L${c.x},${p.y} L${c.x},${tyTo}`; // sharp / aligned → hard corner
     const dirX = right ? 1 : -1;
     const dirY = ty >= p.y ? 1 : -1;
     return `M${sx},${p.y} L${c.x - dirX * r},${p.y} Q${c.x},${p.y} ${c.x},${p.y + dirY * r} L${c.x},${tyTo}`;
@@ -374,14 +448,14 @@ function applyOffsets(node: MindNode, placed: PlacedMap) {
 
 // Walk the (visible) tree and connect every parent to each child from final positions.
 // `effType` is the parent's effective layout (used to pick curved vs elbow connectors).
-function buildEdges(node: MindNode, effType: LayoutType, placed: PlacedMap, edges: LaidOutEdge[]) {
+function buildEdges(node: MindNode, effType: LayoutType, placed: PlacedMap, edges: LaidOutEdge[], sharp: boolean) {
   if (node.collapsed) return;
   const style = connStyleOf(effType);
   const p = placed.get(node.id);
   for (const child of node.children) {
     const c = placed.get(child.id);
-    if (p && c) edges.push({ id: `${node.id}-${child.id}`, branchIndex: c.branchIndex, path: connector(p, c, style), color: child.style?.lineColor });
-    buildEdges(child, child.layout ?? effType, placed, edges);
+    if (p && c) edges.push({ id: `${node.id}-${child.id}`, branchIndex: c.branchIndex, path: connector(p, c, style, sharp), color: child.style?.lineColor });
+    buildEdges(child, child.layout ?? effType, placed, edges, sharp);
   }
 }
 
@@ -398,9 +472,10 @@ export function layoutMindMap(doc: MindDoc): LayoutResult {
     fp.forEach((p, k) => placed.set(k, p));
   }
 
+  const sharp = !!doc.theme?.sharp;
   const edges: LaidOutEdge[] = [];
-  buildEdges(doc.root, rootType, placed, edges);
-  for (const f of doc.floating ?? []) buildEdges(f, f.layout ?? "map-right", placed, edges);
+  buildEdges(doc.root, rootType, placed, edges, sharp);
+  for (const f of doc.floating ?? []) buildEdges(f, f.layout ?? "map-right", placed, edges, sharp);
 
   const nodes: LaidOutNode[] = [];
   placed.forEach((p) => {
@@ -475,10 +550,14 @@ export interface RelationPath {
   labelY: number;
   ctrlX: number; // draggable control-point handle (adjusts angle)
   ctrlY: number;
+  ax: number; // start endpoint (draggable along the `from` node border)
+  ay: number;
+  bx: number; // end endpoint (draggable along the `to` node border)
+  by: number;
 }
 
 // Curved arrow between two nodes. `bend` offsets the control point so the user can drag to
-// adjust the curve angle; default bows perpendicular to the line.
+// adjust the curve angle; `fromAnchor`/`toAnchor` move the endpoints along the node borders.
 export function computeRelationPaths(nodes: LaidOutNode[], relations: Relation[] | undefined): RelationPath[] {
   if (!relations?.length) return [];
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -490,10 +569,10 @@ export function computeRelationPaths(nodes: LaidOutNode[], relations: Relation[]
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const len = Math.hypot(dx, dy) || 1;
-    const ax = a.x + (dx / len) * (a.width / 2);
-    const ay = a.y + (dy / len) * (a.height / 2);
-    const bx = b.x - (dx / len) * (b.width / 2);
-    const by = b.y - (dy / len) * (b.height / 2);
+    const ax = r.fromAnchor ? a.x + r.fromAnchor.dx : a.x + (dx / len) * (a.width / 2);
+    const ay = r.fromAnchor ? a.y + r.fromAnchor.dy : a.y + (dy / len) * (a.height / 2);
+    const bx = r.toAnchor ? b.x + r.toAnchor.dx : b.x - (dx / len) * (b.width / 2);
+    const by = r.toAnchor ? b.y + r.toAnchor.dy : b.y - (dy / len) * (b.height / 2);
     // control point is offset from the midpoint of the two node CENTERS (so the canvas can map a
     // dragged handle straight back to `bend` = handle - centerMidpoint).
     const mcx = (a.x + b.x) / 2;
@@ -518,6 +597,7 @@ export function computeRelationPaths(nodes: LaidOutNode[], relations: Relation[]
       labelY: 0.25 * ay + 0.5 * cy + 0.25 * by,
       ctrlX: cx,
       ctrlY: cy,
+      ax, ay, bx, by,
     });
   }
   return out;
@@ -556,7 +636,7 @@ export function computeSummaryBraces(nodes: LaidOutNode[], summaries: Summary[] 
       id: s.id,
       path: `M${x},${minY} Q${x + K},${minY} ${x + K},${ym} Q${x + K},${maxY} ${x},${maxY}`,
       color: s.color ?? "#7c3aed",
-      label: s.label ?? "要約",
+      label: s.label ?? "",
       labelX: x + K + 8,
       labelY: ym,
       bbox: { x: minX, y: minY, w: maxX - minX, h: maxY - minY },

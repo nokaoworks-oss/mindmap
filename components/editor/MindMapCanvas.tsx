@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMapStore } from "@/lib/store/mapStore";
-import { layoutMindMap, computeBoundaryRects, computeRelationPaths, computeSummaryBraces, type LaidOutNode } from "@/lib/editor/layout";
+import { layoutMindMap, computeBoundaryRects, computeRelationPaths, computeSummaryBraces, measureNode, type LaidOutNode } from "@/lib/editor/layout";
 import { getTheme } from "@/lib/editor/themes";
-import type { NodeStyle } from "@/lib/editor/types";
+import type { MindNode, NodeStyle } from "@/lib/editor/types";
+import { docRoots } from "@/lib/editor/types";
 
 interface Viewport {
   tx: number;
@@ -12,14 +13,30 @@ interface Viewport {
   scale: number;
 }
 
-function collectSubtreeIds(node: { id: string; children?: { id: string; children?: unknown[] }[] }): Set<string> {
+function collectSubtreeIds(node: MindNode): Set<string> {
   const out = new Set<string>();
-  const walk = (n: { id: string; children?: unknown[] }) => {
+  const walk = (n: MindNode) => {
     out.add(n.id);
-    (n.children as { id: string; children?: unknown[] }[] | undefined)?.forEach(walk);
+    n.children.forEach(walk);
   };
   walk(node);
   return out;
+}
+
+function findNodeInDoc(doc: { root: MindNode; floating?: MindNode[] }, id: string): MindNode | null {
+  const search = (n: MindNode): MindNode | null => {
+    if (n.id === id) return n;
+    for (const c of n.children) {
+      const r = search(c);
+      if (r) return r;
+    }
+    return null;
+  };
+  for (const root of docRoots(doc as never)) {
+    const r = search(root);
+    if (r) return r;
+  }
+  return null;
 }
 
 function resolvedStyle(
@@ -65,11 +82,11 @@ export default function MindMapCanvas() {
   const setText = useMapStore((s) => s.setText);
   const addChild = useMapStore((s) => s.addChild);
   const addSibling = useMapStore((s) => s.addSibling);
-  const pasteLines = useMapStore((s) => s.pasteLines);
   const deleteNode = useMapStore((s) => s.deleteNode);
   const beginInteraction = useMapStore((s) => s.beginInteraction);
   const setNodeOffset = useMapStore((s) => s.setNodeOffset);
   const setRelationBendTransient = useMapStore((s) => s.setRelationBendTransient);
+  const setRelationAnchorTransient = useMapStore((s) => s.setRelationAnchorTransient);
   const updateRelation = useMapStore((s) => s.updateRelation);
   const updateSummary = useMapStore((s) => s.updateSummary);
   const removeBoundary = useMapStore((s) => s.removeBoundary);
@@ -77,11 +94,25 @@ export default function MindMapCanvas() {
   const undo = useMapStore((s) => s.undo);
   const redo = useMapStore((s) => s.redo);
 
+  // Node sizes are measured with a <canvas> (client-only); the SSR fallback differs, so render
+  // the map only after mount to avoid a hydration mismatch on the generated SVG paths.
+  const [mounted, setMounted] = useState(false);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- mount flag to gate client-only SVG
+  useEffect(() => setMounted(true), []);
+
   const theme = getTheme(doc.theme);
   const { nodes, edges, bounds } = useMemo(() => layoutMindMap(doc), [doc]);
   const boundaryRects = useMemo(() => computeBoundaryRects(nodes, doc.boundaries), [nodes, doc.boundaries]);
   const relationPaths = useMemo(() => computeRelationPaths(nodes, doc.relations), [nodes, doc.relations]);
   const summaryBraces = useMemo(() => computeSummaryBraces(nodes, doc.summaries), [nodes, doc.summaries]);
+  // id -> parentId across all roots (for sibling reorder during drag)
+  const parentMap = useMemo(() => {
+    const m = new Map<string, string>();
+    const walk = (n: MindNode) => n.children.forEach((c) => { m.set(c.id, n.id); walk(c); });
+    docRoots(doc).forEach(walk);
+    return m;
+  }, [doc]);
+  const parentMapRef = useRef(parentMap);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [vp, setVp] = useState<Viewport>({ tx: 0, ty: 0, scale: 1 });
@@ -91,12 +122,17 @@ export default function MindMapCanvas() {
   const pan = useRef({ active: false, moved: false, sx: 0, sy: 0, ox: 0, oy: 0 });
   const marquee = useRef({ active: false });
   const [marqueeRect, setMarqueeRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
-  // free-move drag of a node (and its subtree) via manual offset; dropping onto another node merges
-  const nodeDrag = useRef<{ id: string; sx: number; sy: number; active: boolean; baseDx: number; baseDy: number; wasSelected: boolean; exclude: Set<string> } | null>(null);
-  const [mergeTargetId, setMergeTargetId] = useState<string | null>(null);
-  const mergeTargetRef = useRef<string | null>(null);
+  // drag to change parent / reorder among siblings (no free placement)
+  const nodeDrag = useRef<{ id: string; ids: string[]; sx: number; sy: number; active: boolean; baseDx: number; baseDy: number; wasSelected: boolean; isFloating: boolean; exclude: Set<string> } | null>(null);
+  type DropInfo = { targetId: string; mode: "child" | "before" | "after"; line: { x1: number; y1: number; x2: number; y2: number } | null };
+  const [dropInfo, setDropInfo] = useState<DropInfo | null>(null);
+  const dropInfoRef = useRef<DropInfo | null>(null);
   // dragging a relation's curve control handle to adjust its angle
-  const relDrag = useRef<{ id: string; midX: number; midY: number; active: boolean } | null>(null);
+  const relDrag = useRef<
+    | { id: string; kind: "bend"; midX: number; midY: number; active: boolean }
+    | { id: string; kind: "from" | "to"; cx: number; cy: number; w: number; h: number; active: boolean }
+    | null
+  >(null);
   // inline editing of a summary / relation label
   const [labelEdit, setLabelEdit] = useState<{ kind: "summary" | "relation"; id: string; x: number; y: number; value: string } | null>(null);
   // when true, the editing textarea's blur should NOT close edit mode (we're hopping to a new node)
@@ -108,7 +144,8 @@ export default function MindMapCanvas() {
     vpRef.current = vp;
     nodesRef.current = nodes;
     marqueeRectRef.current = marqueeRect;
-    mergeTargetRef.current = mergeTargetId;
+    dropInfoRef.current = dropInfo;
+    parentMapRef.current = parentMap;
   });
 
   const fittedRef = useRef(false);
@@ -166,6 +203,50 @@ export default function MindMapCanvas() {
     };
   };
 
+  // Decide the drop target + mode (child / before / after) from the cursor's content position.
+  // Hovering a node's center = make child; hovering its near/far edge = reorder among siblings.
+  const computeDrop = (cx: number, cy: number, exclude: Set<string>): DropInfo | null => {
+    const M = 16; // hit margin
+    let t: LaidOutNode | null = null;
+    for (const n of nodesRef.current) {
+      if (exclude.has(n.id)) continue;
+      if (cx >= n.x - n.width / 2 - M && cx <= n.x + n.width / 2 + M && cy >= n.y - n.height / 2 - M && cy <= n.y + n.height / 2 + M) {
+        t = n;
+        break;
+      }
+    }
+    if (!t) return null;
+    const parentId = parentMapRef.current.get(t.id);
+    // arrangement of t's siblings: vertical stack (h-layout) vs horizontal row (v-layout)
+    const sibs = parentId ? nodesRef.current.filter((n) => parentMapRef.current.get(n.id) === parentId) : [];
+    let vertical = true;
+    if (sibs.length > 1) {
+      const xs = sibs.map((s) => s.x), ys = sibs.map((s) => s.y);
+      vertical = Math.max(...ys) - Math.min(...ys) >= Math.max(...xs) - Math.min(...xs);
+    } else if (parentId) {
+      const p = nodesRef.current.find((n) => n.id === parentId);
+      if (p) vertical = Math.abs(t.y - p.y) >= Math.abs(t.x - p.x);
+    }
+    let mode: "child" | "before" | "after" = "child";
+    if (parentId) {
+      const rel = vertical ? (cy - (t.y - t.height / 2)) / t.height : (cx - (t.x - t.width / 2)) / t.width;
+      if (rel < 0.32) mode = "before";
+      else if (rel > 0.68) mode = "after";
+    }
+    const GAP = 18; // distance from the node to the insertion indicator (kept clear for visibility)
+    let line: DropInfo["line"] = null;
+    if (mode !== "child") {
+      if (vertical) {
+        const yy = mode === "before" ? t.y - t.height / 2 - GAP : t.y + t.height / 2 + GAP;
+        line = { x1: t.x - t.width / 2, y1: yy, x2: t.x + t.width / 2, y2: yy };
+      } else {
+        const xx = mode === "before" ? t.x - t.width / 2 - GAP : t.x + t.width / 2 + GAP;
+        line = { x1: xx, y1: t.y - t.height / 2, x2: xx, y2: t.y + t.height / 2 };
+      }
+    }
+    return { targetId: t.id, mode, line };
+  };
+
   // global pointer move/up so drags keep working outside elements
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
@@ -176,7 +257,16 @@ export default function MindMapCanvas() {
           beginInteraction(); // one undo step for the whole handle drag
         }
         const { x, y } = screenToContent(e.clientX, e.clientY);
-        setRelationBendTransient(rd.id, x - rd.midX, y - rd.midY);
+        if (rd.kind === "bend") {
+          setRelationBendTransient(rd.id, x - rd.midX, y - rd.midY);
+        } else {
+          // clamp the endpoint onto the node's border rectangle
+          let nx = Math.max(-rd.w / 2, Math.min(rd.w / 2, x - rd.cx));
+          let ny = Math.max(-rd.h / 2, Math.min(rd.h / 2, y - rd.cy));
+          if (Math.abs(nx) / (rd.w / 2) >= Math.abs(ny) / (rd.h / 2)) nx = Math.sign(nx || 1) * (rd.w / 2);
+          else ny = Math.sign(ny || 1) * (rd.h / 2);
+          setRelationAnchorTransient(rd.id, rd.kind, nx, ny);
+        }
         return;
       }
       if (nodeDrag.current) {
@@ -190,17 +280,8 @@ export default function MindMapCanvas() {
           const dx = (e.clientX - nd.sx) / scale;
           const dy = (e.clientY - nd.sy) / scale;
           setNodeOffset(nd.id, nd.baseDx + dx, nd.baseDy + dy);
-          // detect a node under the cursor (excluding own subtree) as a merge target
           const { x, y } = screenToContent(e.clientX, e.clientY);
-          let hit: string | null = null;
-          for (const n of nodesRef.current) {
-            if (nd.exclude.has(n.id)) continue;
-            if (x >= n.x - n.width / 2 && x <= n.x + n.width / 2 && y >= n.y - n.height / 2 && y <= n.y + n.height / 2) {
-              hit = n.id;
-              break;
-            }
-          }
-          if (hit !== mergeTargetRef.current) setMergeTargetId(hit);
+          setDropInfo(computeDrop(x, y, nd.exclude));
         }
         return;
       }
@@ -224,12 +305,17 @@ export default function MindMapCanvas() {
       if (nodeDrag.current) {
         const nd = nodeDrag.current;
         nodeDrag.current = null;
-        const target = mergeTargetRef.current;
-        setMergeTargetId(null);
-        if (nd.active && target) {
-          // dropped onto another node => merge (reparent) as its child
-          useMapStore.getState().reparentTransient(nd.id, target);
-        } else if (!nd.active && nd.wasSelected) {
+        const drop = dropInfoRef.current;
+        setDropInfo(null);
+        if (nd.active && drop) {
+          // change parent / reorder among siblings (free placement not allowed)
+          useMapStore.getState().moveNodes(nd.ids, drop.targetId, drop.mode);
+        } else if (nd.active && nd.isFloating) {
+          // floating topics may be freely repositioned — keep the offset set during the drag
+        } else if (nd.active) {
+          // regular node not dropped on a target — snap back to the tidy auto-layout
+          useMapStore.getState().cancelInteraction();
+        } else if (nd.wasSelected) {
           // a click (no drag) on an already-selected node enters text editing
           useMapStore.getState().startEditing(nd.id);
         }
@@ -387,44 +473,77 @@ export default function MindMapCanvas() {
       select(node.id, true);
       return; // multi-select, no drag
     }
+    const alreadyMulti = selectedIds.length > 1 && selectedIds.includes(node.id);
     const wasSelected = selectedIds.length === 1 && selectedIds[0] === node.id;
     if (!selectedIds.includes(node.id)) select(node.id);
-    // start a free-move drag (moves this node + its subtree by a manual offset)
+    // drag moves this node (or all selected nodes) to change parent / reorder
+    const ids = alreadyMulti ? [...selectedIds] : [node.id];
+    const exclude = new Set<string>();
+    ids.forEach((id) => {
+      const n = findNodeInDoc(doc, id);
+      if (n) collectSubtreeIds(n).forEach((x) => exclude.add(x));
+    });
     const base = node.node.offset ?? { dx: 0, dy: 0 };
+    const isFloating = (doc.floating ?? []).some((f) => f.id === node.id);
     nodeDrag.current = {
       id: node.id,
+      ids,
       sx: e.clientX,
       sy: e.clientY,
       active: false,
       baseDx: base.dx,
       baseDy: base.dy,
       wasSelected,
-      exclude: collectSubtreeIds(node.node),
+      isFloating,
+      exclude,
     };
   };
 
   const editingNode = editingId ? nodes.find((n) => n.id === editingId) : null;
 
-  // Paste: multi-line clipboard text becomes multiple nodes (one per line).
-  const onPaste = (e: React.ClipboardEvent) => {
-    const st = useMapStore.getState();
-    const targetId = st.editingId ?? st.selectedIds[st.selectedIds.length - 1] ?? null;
-    if (!targetId) return;
-    const text = e.clipboardData?.getData("text") ?? "";
-    const lines = text.split(/\r?\n/);
-    // single line while editing: let the textarea handle it normally
-    if (lines.length <= 1 && st.editingId) return;
-    if (!text.trim()) return;
-    e.preventDefault();
-    pasteLines(targetId, lines);
-  };
+  // Document-level paste: works even when no input is focused (a node is just selected).
+  //  - image in clipboard => attach to the selected/edited node
+  //  - text while editing  => let the textarea insert it (newlines preserved)
+  //  - text while a node is selected => split lines into multiple nodes
+  useEffect(() => {
+    const handler = (e: ClipboardEvent) => {
+      const st = useMapStore.getState();
+      const cd = e.clipboardData;
+      if (!cd) return;
+      const imgItem = Array.from(cd.items).find((it) => it.type.startsWith("image/"));
+      if (imgItem) {
+        const file = imgItem.getAsFile();
+        const targetId = st.editingId ?? st.selectedIds[st.selectedIds.length - 1] ?? null;
+        if (file && targetId) {
+          e.preventDefault();
+          const reader = new FileReader();
+          reader.onload = () => {
+            const src = String(reader.result);
+            const im = new Image();
+            im.onload = () => useMapStore.getState().setNodeImage(targetId, { src, w: im.naturalWidth, h: im.naturalHeight });
+            im.src = src;
+          };
+          reader.readAsDataURL(file);
+        }
+        return;
+      }
+      if (st.editingId) return; // textarea handles text paste (keeps newlines)
+      const targetId = st.selectedIds[st.selectedIds.length - 1] ?? null;
+      if (!targetId) return;
+      const lines = (cd.getData("text") || "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
+      if (!lines.length) return;
+      e.preventDefault();
+      useMapStore.getState().pasteLines(targetId, lines);
+    };
+    document.addEventListener("paste", handler);
+    return () => document.removeEventListener("paste", handler);
+  }, []);
 
   return (
     <div
       ref={containerRef}
       className="relative h-full w-full cursor-default overflow-hidden select-none"
       style={{ background: theme.canvasBackground }}
-      onPaste={onPaste}
     >
       <svg className="h-full w-full" id="mindmap-svg" onPointerDown={onBgPointerDown}>
         <defs>
@@ -433,6 +552,7 @@ export default function MindMapCanvas() {
           </marker>
         </defs>
         <g transform={`translate(${vp.tx},${vp.ty}) scale(${vp.scale})`}>
+          {mounted && <>
           {/* boundaries (behind everything) */}
           {boundaryRects.map((b) => {
             const sel = b.id === boundarySelectedId;
@@ -471,9 +591,9 @@ export default function MindMapCanvas() {
               key={edge.id}
               d={edge.path}
               fill="none"
-              stroke={edge.color ?? theme.branchColors[edge.branchIndex % theme.branchColors.length] ?? theme.linkColor}
+              stroke={edge.color ?? theme.linkColor}
               strokeWidth={2}
-              strokeOpacity={0.75}
+              strokeOpacity={0.85}
             />
           ))}
 
@@ -483,9 +603,15 @@ export default function MindMapCanvas() {
             const y = n.y - n.height / 2;
             const selected = selectedIds.includes(n.id);
             const isLinkSource = linkingFrom === n.id;
-            const isMergeTarget = mergeTargetId === n.id;
+            const isMergeTarget = dropInfo?.targetId === n.id && dropInfo.mode === "child";
             const linkStroke = isMergeTarget ? "#22c55e" : isLinkSource ? "#16a34a" : selected ? "#3b82f6" : st.border;
-            const lines = (n.node.text || " ").split("\n");
+            const mc = measureNode(n.node);
+            const lines = mc.lines;
+            const gap = mc.imgW && mc.hasText ? 6 : 0;
+            const contentH = mc.imgH + gap + (mc.hasText ? lines.length * mc.lineH : 0);
+            const contentTop = n.y - contentH / 2;
+            const imgX = n.x - mc.imgW / 2;
+            const textCenterY = contentTop + mc.imgH + gap + (mc.hasText ? (lines.length * mc.lineH) / 2 : 0);
             return (
               <g key={n.id} onPointerDown={(e) => onNodePointerDown(e, n)} onDoubleClick={(e) => { e.stopPropagation(); startEditing(n.id); }} style={{ cursor: linkingFrom !== null ? "crosshair" : "grab" }}>
                 {/* selection box: thin light-blue frame around the selected node */}
@@ -515,11 +641,14 @@ export default function MindMapCanvas() {
                     strokeWidth={selected || isLinkSource || isMergeTarget ? 2.5 : 1.5}
                   />
                 )}
-                {editingId !== n.id && (
+                {mc.imgW > 0 && (
+                  <image href={n.node.image!.src} x={imgX} y={contentTop} width={mc.imgW} height={mc.imgH} preserveAspectRatio="xMidYMid meet" />
+                )}
+                {editingId !== n.id && mc.hasText && (
                   <text
-                    key={`${n.x},${n.y},${st.fontSize},${n.node.icon ?? ""},${n.node.text}`}
+                    key={`${n.x},${textCenterY},${st.fontSize},${n.node.icon ?? ""},${n.node.text}`}
                     x={n.x}
-                    y={n.y}
+                    y={textCenterY}
                     textAnchor="middle"
                     dominantBaseline="central"
                     fontFamily={theme.fontFamily}
@@ -528,7 +657,7 @@ export default function MindMapCanvas() {
                     fill={st.color}
                   >
                     {lines.map((ln, i) => (
-                      <tspan key={i} x={n.x} dy={i === 0 ? -(lines.length - 1) * st.fontSize * 0.68 : st.fontSize * 1.35}>
+                      <tspan key={i} x={n.x} dy={i === 0 ? -(lines.length - 1) * st.fontSize * 0.7 : st.fontSize * 1.4}>
                         {(i === 0 && n.node.icon ? n.node.icon + " " : "") + (ln || " ")}
                       </tspan>
                     ))}
@@ -551,6 +680,20 @@ export default function MindMapCanvas() {
             );
           })}
 
+          {/* sibling reorder insertion indicator (green dashed line) */}
+          {dropInfo?.line && (
+            <line
+              x1={dropInfo.line.x1}
+              y1={dropInfo.line.y1}
+              x2={dropInfo.line.x2}
+              y2={dropInfo.line.y2}
+              stroke="#22c55e"
+              strokeWidth={3}
+              strokeDasharray="6 4"
+              strokeLinecap="round"
+            />
+          )}
+
           {/* summaries (braces) */}
           {summaryBraces.map((b) => {
             const sel = b.id === summarySelectedId;
@@ -559,20 +702,19 @@ export default function MindMapCanvas() {
                 {sel && (
                   <rect x={b.bbox.x - 6} y={b.bbox.y - 6} width={b.bbox.w + 12} height={b.bbox.h + 12} rx={8} fill="none" stroke="#7dd3fc" strokeWidth={1.5} />
                 )}
-                <path d={b.path} fill="none" stroke={b.color} strokeWidth={sel ? 3 : 2} />
-                {labelEdit?.kind === "summary" && labelEdit.id === b.id ? null : (
-                  <text
-                    x={b.labelX}
-                    y={b.labelY}
-                    dominantBaseline="central"
-                    fontSize={14}
-                    fontWeight={600}
-                    fill={b.color}
-                    fontFamily={theme.fontFamily}
+                <path
+                  d={b.path}
+                  fill="none"
+                  stroke={b.color}
+                  strokeWidth={sel ? 3 : 2}
+                  onDoubleClick={(e) => { e.stopPropagation(); setLabelEdit({ kind: "summary", id: b.id, x: b.labelX, y: b.labelY, value: b.label }); }}
+                />
+                {/* label shown only when set (default has no text); double-click brace/label to edit */}
+                {b.label && labelEdit?.id !== b.id && (
+                  <text x={b.labelX} y={b.labelY} dominantBaseline="central" fontSize={14} fontWeight={600} fill={b.color} fontFamily={theme.fontFamily}
                     style={{ cursor: "text" }}
-                    onDoubleClick={(e) => { e.stopPropagation(); setLabelEdit({ kind: "summary", id: b.id, x: b.labelX, y: b.labelY, value: b.label }); }}
-                  >
-                    {b.label || "（ダブルクリックで編集）"}
+                    onDoubleClick={(e) => { e.stopPropagation(); setLabelEdit({ kind: "summary", id: b.id, x: b.labelX, y: b.labelY, value: b.label }); }}>
+                    {b.label}
                   </text>
                 )}
               </g>
@@ -584,8 +726,14 @@ export default function MindMapCanvas() {
             const sel = r.id === relationSelectedId;
             return (
               <g key={r.id} onPointerDown={(e) => { e.stopPropagation(); selectRelation(r.id); }} style={{ cursor: "pointer" }}>
-                {/* fat invisible hit area */}
-                <path d={r.path} fill="none" stroke="transparent" strokeWidth={12} />
+                {/* fat invisible hit area; double-click to edit the label */}
+                <path
+                  d={r.path}
+                  fill="none"
+                  stroke="transparent"
+                  strokeWidth={14}
+                  onDoubleClick={(e) => { e.stopPropagation(); setLabelEdit({ kind: "relation", id: r.id, x: r.labelX, y: r.labelY, value: r.label }); }}
+                />
                 <path
                   d={r.path}
                   fill="none"
@@ -593,44 +741,47 @@ export default function MindMapCanvas() {
                   strokeWidth={sel ? 3 : 2}
                   strokeDasharray={r.dashed ? "6 4" : undefined}
                   markerEnd="url(#rel-arrow)"
+                  style={{ pointerEvents: "none" }}
                 />
-                {/* draggable control handle to adjust the curve angle (only when selected) */}
+                {/* draggable handles (only when selected): curve angle + both endpoints */}
                 {sel && (
-                  <circle
-                    cx={r.ctrlX}
-                    cy={r.ctrlY}
-                    r={6}
-                    fill="#ffffff"
-                    stroke={r.color}
-                    strokeWidth={2}
-                    style={{ cursor: "move" }}
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      const rel = doc.relations?.find((x) => x.id === r.id);
-                      const a = nodes.find((n) => n.id === rel?.from);
-                      const b = nodes.find((n) => n.id === rel?.to);
-                      if (a && b) relDrag.current = { id: r.id, midX: (a.x + b.x) / 2, midY: (a.y + b.y) / 2, active: false };
-                    }}
-                  />
+                  <>
+                    <circle cx={r.ctrlX} cy={r.ctrlY} r={6} fill="#ffffff" stroke={r.color} strokeWidth={2} style={{ cursor: "move" }}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        const rel = doc.relations?.find((x) => x.id === r.id);
+                        const a = nodes.find((n) => n.id === rel?.from);
+                        const b = nodes.find((n) => n.id === rel?.to);
+                        if (a && b) relDrag.current = { id: r.id, kind: "bend", midX: (a.x + b.x) / 2, midY: (a.y + b.y) / 2, active: false };
+                      }} />
+                    <circle cx={r.ax} cy={r.ay} r={6} fill={r.color} stroke="#ffffff" strokeWidth={2} style={{ cursor: "crosshair" }}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        const rel = doc.relations?.find((x) => x.id === r.id);
+                        const node = nodes.find((n) => n.id === rel?.from);
+                        if (node) relDrag.current = { id: r.id, kind: "from", cx: node.x, cy: node.y, w: node.width, h: node.height, active: false };
+                      }} />
+                    <circle cx={r.bx} cy={r.by} r={6} fill={r.color} stroke="#ffffff" strokeWidth={2} style={{ cursor: "crosshair" }}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        const rel = doc.relations?.find((x) => x.id === r.id);
+                        const node = nodes.find((n) => n.id === rel?.to);
+                        if (node) relDrag.current = { id: r.id, kind: "to", cx: node.x, cy: node.y, w: node.width, h: node.height, active: false };
+                      }} />
+                  </>
                 )}
-                {labelEdit?.kind === "relation" && labelEdit.id === r.id ? null : (
-                  <text
-                    x={r.labelX}
-                    y={r.labelY}
-                    textAnchor="middle"
-                    dominantBaseline="central"
-                    fontSize={12}
-                    fill={r.color}
-                    fontFamily={theme.fontFamily}
+                {/* label: shown only when set (default has no text); double-click to edit */}
+                {r.label && labelEdit?.id !== r.id && (
+                  <text x={r.labelX} y={r.labelY} textAnchor="middle" dominantBaseline="central" fontSize={12} fill={r.color} fontFamily={theme.fontFamily}
                     style={{ cursor: "text" }}
-                    onDoubleClick={(e) => { e.stopPropagation(); setLabelEdit({ kind: "relation", id: r.id, x: r.labelX, y: r.labelY, value: r.label }); }}
-                  >
-                    {r.label || "＋ラベル"}
+                    onDoubleClick={(e) => { e.stopPropagation(); setLabelEdit({ kind: "relation", id: r.id, x: r.labelX, y: r.labelY, value: r.label }); }}>
+                    {r.label}
                   </text>
                 )}
               </g>
             );
           })}
+          </>}
         </g>
       </svg>
 

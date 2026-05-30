@@ -17,6 +17,7 @@ export interface MindNode {
   style?: NodeStyle;
   layout?: LayoutType; // overrides layout for this node's subtree
   offset?: { dx: number; dy: number }; // manual drag offset applied to this node's whole subtree
+  image?: { src: string; w: number; h: number }; // embedded image (data URL) shown above the text
   children: MindNode[];
 }
 
@@ -29,6 +30,7 @@ export interface MindTheme {
   nodeStyle: NodeStyle;   // default for non-root nodes
   linkColor: string;
   fontFamily: string;
+  sharp?: boolean; // draw connectors with sharp right-angle corners instead of rounded curves
 }
 
 export type LayoutType =
@@ -67,6 +69,8 @@ export interface Relation {
   color?: string;
   dashed?: boolean; // line style: dashed vs solid
   bend?: { dx: number; dy: number }; // control-point offset from the midpoint (adjusts the curve angle)
+  fromAnchor?: { dx: number; dy: number }; // start point offset from the `from` node center (on its border)
+  toAnchor?: { dx: number; dy: number }; // end point offset from the `to` node center (on its border)
 }
 
 // A curly-brace summary spanning a group of nodes (EdrawMind "要約").

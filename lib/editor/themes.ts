@@ -51,6 +51,17 @@ export const THEMES: MindTheme[] = [
     linkColor: "#9ca3af",
     fontFamily: "var(--font-geist-sans), system-ui, sans-serif",
   },
+  {
+    id: "blueprint",
+    name: "直角ライン",
+    canvasBackground: "#f8fafc",
+    rootStyle: { background: "#1e3a8a", color: "#ffffff", fontSize: 18, fontWeight: 700, shape: "rect" },
+    nodeStyle: { background: "#ffffff", color: "#1e293b", border: "#94a3b8", fontSize: 15, shape: "rect" },
+    branchColors: ["#475569", "#475569", "#475569", "#475569", "#475569"],
+    linkColor: "#64748b",
+    fontFamily: "var(--font-geist-sans), system-ui, sans-serif",
+    sharp: true,
+  },
 ];
 
 export const DEFAULT_THEME = THEMES[0];

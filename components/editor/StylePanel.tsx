@@ -149,6 +149,21 @@ export default function StylePanel() {
   const setNodeStyle = useMapStore((s) => s.setNodeStyle);
   const clearNodeStyle = useMapStore((s) => s.clearNodeStyle);
   const setIcon = useMapStore((s) => s.setIcon);
+  const setNodeImage = useMapStore((s) => s.setNodeImage);
+
+  const onPickImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const src = String(reader.result);
+      const im = new Image();
+      im.onload = () => selectedIds.forEach((id) => setNodeImage(id, { src, w: im.naturalWidth, h: im.naturalHeight }));
+      im.src = src;
+    };
+    reader.readAsDataURL(file);
+  };
 
   if (boundarySelectedId) return <BoundaryEditor id={boundarySelectedId} />;
   if (relationSelectedId) return <RelationEditor id={relationSelectedId} />;
@@ -227,6 +242,22 @@ export default function StylePanel() {
             </button>
           ))}
         </div>
+      </div>
+
+      <div className="mt-3">
+        <div className="mb-1 text-sm text-gray-600">画像</div>
+        <div className="flex gap-2">
+          <label className="flex-1 cursor-pointer rounded border border-gray-200 py-1.5 text-center text-sm hover:bg-gray-50">
+            画像を挿入
+            <input type="file" accept="image/*" className="hidden" onChange={onPickImage} />
+          </label>
+          {node.image && (
+            <button onClick={() => selectedIds.forEach((id) => setNodeImage(id, undefined))} className="rounded border border-red-200 px-2 py-1.5 text-sm text-red-600 hover:bg-red-50">
+              削除
+            </button>
+          )}
+        </div>
+        <p className="mt-1 text-xs text-gray-400">クリップボードの画像はノード選択中に貼り付けでも挿入できます。</p>
       </div>
 
       <button

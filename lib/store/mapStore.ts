@@ -64,12 +64,15 @@ interface MapState {
   addFloating: () => void;
   moveNode: (dragId: string, targetId: string, mode: "child" | "before" | "after") => void;
   beginInteraction: () => void; // push one undo snapshot before a drag begins
+  cancelInteraction: () => void; // revert the drag preview (snap back, no history entry)
   setNodeOffset: (id: string, dx: number, dy: number) => void; // transient (no history) live drag
   reparentTransient: (dragId: string, targetId: string) => void; // drop-to-merge (no extra history)
+  moveNodes: (dragIds: string[], targetId: string, mode: "child" | "before" | "after") => void;
   toggleCollapse: (id: string) => void;
   setNodeStyle: (id: string, style: NodeStyle) => void;
   clearNodeStyle: (id: string) => void;
   setIcon: (id: string, icon: string | undefined) => void;
+  setNodeImage: (id: string, image: { src: string; w: number; h: number } | undefined) => void;
   setTheme: (theme: MindTheme) => void;
   setLayout: (layout: LayoutType) => void;
   setNodeLayout: (id: string, layout: LayoutType | undefined) => void;
@@ -84,6 +87,7 @@ interface MapState {
   removeRelation: (id: string) => void;
   updateRelation: (id: string, patch: { label?: string; color?: string; dashed?: boolean; bend?: { dx: number; dy: number } }) => void;
   setRelationBendTransient: (id: string, dx: number, dy: number) => void;
+  setRelationAnchorTransient: (id: string, end: "from" | "to", dx: number, dy: number) => void;
   addSummary: (nodeIds: string[]) => void;
   removeSummary: (id: string) => void;
   updateSummary: (id: string, patch: { label?: string; color?: string }) => void;
@@ -181,20 +185,18 @@ export const useMapStore = create<MapState>((set, get) => {
     // Paste text into a node: the node takes the first line; remaining lines become nodes too.
     // Multiple lines split across siblings (or children if the node has no parent / is a root).
     pasteLines: (id, lines) => {
-      const clean = lines.map((l) => l.trimEnd()).filter((l, i, a) => l.length > 0 || i < a.length - 1);
+      const clean = lines.map((l) => l.trim()).filter((l) => l.length > 0);
       if (!clean.length) return;
       commit((d) => {
         const f = findIn(d, id);
         if (!f) return;
-        f.node.text = clean[0];
+        f.node.text = clean[0]; // first line replaces the selected node's text
         const rest = clean.slice(1);
         if (!rest.length) return;
         if (f.parent) {
           const idx = f.parent.children.findIndex((c) => c.id === id);
-          const sibs = rest.map((t) => createNode(t));
-          f.parent.children.splice(idx + 1, 0, ...sibs);
+          f.parent.children.splice(idx + 1, 0, ...rest.map((t) => createNode(t)));
         } else {
-          // root / floating root: attach the rest as children
           f.node.collapsed = false;
           rest.forEach((t) => f.node.children.push(createNode(t)));
         }
@@ -274,6 +276,13 @@ export const useMapStore = create<MapState>((set, get) => {
     beginInteraction: () =>
       set({ past: [...get().past, clone(get().doc)].slice(-100), future: [] }),
 
+    // discard a drag preview: restore the doc to the snapshot pushed by beginInteraction
+    cancelInteraction: () => {
+      const past = get().past;
+      if (!past.length) return;
+      set({ doc: past[past.length - 1], past: past.slice(0, -1) });
+    },
+
     setNodeOffset: (id, dx, dy) => {
       // transient: mutate offset and produce a new doc WITHOUT touching history
       const next = clone(get().doc);
@@ -281,6 +290,45 @@ export const useMapStore = create<MapState>((set, get) => {
       if (!f) return;
       f.node.offset = { dx, dy };
       set({ doc: next, dirty: true });
+    },
+
+    // Move/reorder one or more nodes onto a target (transient; pairs with beginInteraction).
+    //  mode "child"  => become children of target
+    //  mode "before" => inserted just before target among its siblings (reorder)
+    //  mode "after"  => inserted just after target among its siblings
+    moveNodes: (dragIds, targetId, mode) => {
+      const next = clone(get().doc);
+      if (!findIn(next, targetId)) return;
+      const ids = dragIds.filter((id) => {
+        if (id === targetId || next.root.id === id) return false;
+        const f = findIn(next, id);
+        if (!f) return false;
+        return !contains(f.node, targetId); // can't drop into own subtree
+      });
+      if (!ids.length) return;
+      // detach all moved nodes (preserve selection order)
+      const moved: MindNode[] = [];
+      for (const id of ids) {
+        const f = findIn(next, id);
+        if (!f) continue;
+        delete f.node.offset;
+        if (f.parent) {
+          f.parent.children.splice(f.parent.children.findIndex((c) => c.id === id), 1);
+        } else {
+          next.floating = (next.floating ?? []).filter((r) => r.id !== id);
+        }
+        moved.push(f.node);
+      }
+      const tf = findIn(next, targetId);
+      if (!tf) return;
+      if (mode === "child" || !tf.parent) {
+        tf.node.collapsed = false;
+        tf.node.children.push(...moved);
+      } else {
+        const idx = tf.parent.children.findIndex((c) => c.id === targetId);
+        tf.parent.children.splice(mode === "before" ? idx : idx + 1, 0, ...moved);
+      }
+      set({ doc: next, dirty: true, selectedIds: ids });
     },
 
     // transient reparent on drop (no new history entry — pairs with beginInteraction's snapshot).
@@ -331,6 +379,14 @@ export const useMapStore = create<MapState>((set, get) => {
       commit((d) => {
         const f = findIn(d, id);
         if (f) f.node.icon = icon;
+      }),
+
+    setNodeImage: (id, image) =>
+      commit((d) => {
+        const f = findIn(d, id);
+        if (!f) return;
+        if (image) f.node.image = image;
+        else delete f.node.image;
       }),
 
     setTheme: (theme) =>
@@ -425,12 +481,22 @@ export const useMapStore = create<MapState>((set, get) => {
       set({ doc: next, dirty: true });
     },
 
+    // transient endpoint move along a node border while dragging a relation endpoint handle
+    setRelationAnchorTransient: (id, end, dx, dy) => {
+      const next = clone(get().doc);
+      const r = (next.relations ?? []).find((x) => x.id === id);
+      if (!r) return;
+      if (end === "from") r.fromAnchor = { dx, dy };
+      else r.toAnchor = { dx, dy };
+      set({ doc: next, dirty: true });
+    },
+
     // ----- 要約 (summaries) -----
     addSummary: (nodeIds) => {
       if (!nodeIds.length) return;
       const id = createId();
       commit((d) => {
-        d.summaries = [...(d.summaries ?? []), { id, nodeIds: [...nodeIds], label: "要約", color: "#7c3aed" }];
+        d.summaries = [...(d.summaries ?? []), { id, nodeIds: [...nodeIds], color: "#7c3aed" }];
       });
       set({ summarySelectedId: id, selectedIds: [] });
     },
