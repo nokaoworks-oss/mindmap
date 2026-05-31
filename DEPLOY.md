@@ -1,0 +1,131 @@
+# 本番デプロイ手順
+
+無償枠（Vercel + Supabase）で公開できるよう、最小コストでの手順をまとめます。
+
+## 構成
+
+| 層 | サービス | 無料枠 |
+|---|---|---|
+| ホスティング | **Vercel**（Next.js 対応） | Hobby: 月100GB帯域 |
+| DB / 認証 | **Supabase**（PostgreSQL + Auth） | Free: 500MB DB, 50,000 MAU |
+| 決済 | **Stripe**（テストモードは無料、本番は売上に対する手数料のみ） | テスト無料 |
+| ドメイン | Vercel デフォルトの `*.vercel.app` または独自ドメイン | `vercel.app` 無料 |
+
+## 1. Supabase プロジェクト作成
+
+1. https://supabase.com にサインアップ
+2. 新規プロジェクト作成（リージョン: `Northeast Asia (Tokyo)` 推奨）
+3. SQL Editor で `supabase/migrations/` 配下の各 `.sql` を**作成日時の昇順**で実行
+4. Project Settings → API から以下を控える
+   - `Project URL` → `NEXT_PUBLIC_SUPABASE_URL`
+   - `anon public` → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - `service_role secret` → `SUPABASE_SERVICE_ROLE_KEY`（クライアントに絶対露出させない）
+
+### Google OAuth 設定（任意）
+
+1. Google Cloud Console で OAuth 2.0 クライアント ID を作成
+   - 承認済みリダイレクト URI: `https://<your-supabase-project>.supabase.co/auth/v1/callback`
+2. Supabase ダッシュボード → Authentication → Providers → Google を Enable
+3. Client ID / Client Secret を貼り付け
+
+### メールテンプレート日本語化（任意）
+
+Authentication → Email Templates → 各テンプレート（Confirm signup, Reset password 等）の本文を日本語に編集。
+
+## 2. Stripe アカウント設定
+
+1. https://stripe.com にサインアップ
+2. **テストモード**で進める
+3. 商品作成: Products → Add Product
+   - 名前: `Pro プラン`
+   - 価格: 月額 ¥980（または任意）/ 課金周期: 月次
+   - 作成後、Price ID を控える → `STRIPE_PRICE_PRO_MONTHLY`
+4. Developers → API keys から以下を控える
+   - Publishable key → `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`
+   - Secret key → `STRIPE_SECRET_KEY`
+5. **本番化する場合**: 本人確認 + 特定商取引法表記の URL 登録（`/legal/tokushou`）→ 本番モードを有効化
+
+### Webhook 設定
+
+1. Developers → Webhooks → Add endpoint
+2. URL: `https://<your-vercel-domain>/api/stripe/webhook`
+3. Listen to: `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `checkout.session.completed`
+4. Signing secret を控える → `STRIPE_WEBHOOK_SECRET`
+
+## 3. Vercel にデプロイ
+
+1. https://vercel.com にサインアップし GitHub と連携
+2. New Project → このリポジトリをインポート
+3. **Build Settings** はデフォルトのまま（Next.js 自動検出）
+4. **Environment Variables** に以下を登録（Production / Preview / Development すべてで設定）
+
+```
+NEXT_PUBLIC_SUPABASE_URL=https://xxx.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJ...
+SUPABASE_SERVICE_ROLE_KEY=eyJ...
+STRIPE_SECRET_KEY=sk_test_...
+NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...
+STRIPE_WEBHOOK_SECRET=whsec_...
+STRIPE_PRICE_PRO_MONTHLY=price_...
+NEXT_PUBLIC_APP_URL=https://<your-vercel-domain>
+```
+
+5. Deploy をクリック
+
+## 4. Supabase の認証 URL 設定
+
+Vercel のドメインが決まったら Supabase に登録：
+
+1. Authentication → URL Configuration
+2. **Site URL**: `https://<your-vercel-domain>`
+3. **Redirect URLs** に追加:
+   - `https://<your-vercel-domain>/auth/callback`
+   - `https://<your-vercel-domain>/auth/update-password`
+
+## 5. 動作確認チェックリスト
+
+- [ ] トップページ表示
+- [ ] サインアップ → 確認メール受信 → ログイン
+- [ ] Google ログイン（設定した場合）
+- [ ] ダッシュボードでマップ作成・編集・保存
+- [ ] サムネイル生成
+- [ ] リネーム / 検索 / 並び替え
+- [ ] PDF 出力（Free では🔒、Pro でダウンロード）
+- [ ] Stripe テストカード（`4242 4242 4242 4242`）で Pro にアップグレード
+- [ ] Webhook が呼ばれ profiles.plan が `pro` になる
+- [ ] パスワードリセット → メール → 新パスワード設定 → ログイン
+- [ ] 法務ページ3枚が表示できる
+
+## 6. ドメインを独自にする（任意）
+
+1. ドメインを取得（お名前.com / Cloudflare Registrar 等）
+2. Vercel → Project → Settings → Domains に追加
+3. DNS の指示に従う（A レコード or CNAME）
+4. Supabase の Site URL / Redirect URLs を独自ドメインに更新
+5. Stripe Webhook URL を独自ドメインに更新
+
+## 7. 本番化前のチェック
+
+- [ ] `app/legal/tokushou/page.tsx` の事業者情報を実際の値に更新
+- [ ] `app/legal/terms/page.tsx` / `privacy/page.tsx` を法務確認の上で本文を確定
+- [ ] `lib/plans.ts` の価格表示が Stripe 側の価格と一致しているか
+- [ ] Stripe を本番モードに切替 → Webhook の URL も本番モード側で再登録
+- [ ] `.env.production` を Vercel 環境変数に正確に反映
+
+## 運用コスト目安（月次 / 想定 100 アクティブユーザー時）
+
+| 項目 | コスト |
+|---|---|
+| Vercel Hobby | 0円 |
+| Supabase Free | 0円 |
+| Stripe 手数料 | 売上の 3.6%（国内カード） |
+| ドメイン | 1,000-2,000円 / 年 |
+
+## トラブルシューティング
+
+| 症状 | 対処 |
+|---|---|
+| `npm run build` で Supabase エラー | 環境変数が Vercel に登録されているか確認 |
+| Webhook が受信されない | Stripe Dashboard → Webhooks → Recent deliveries でエラー詳細確認、Signing secret が一致しているか |
+| Google ログインで `redirect_uri_mismatch` | Google Cloud Console の承認済みリダイレクト URI に Supabase 側のコールバック URL があるか |
+| メールが届かない | Supabase Free プランは送信量に上限あり。SMTP 連携（SendGrid 等）を検討 |

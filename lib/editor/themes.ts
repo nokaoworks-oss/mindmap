@@ -12,6 +12,7 @@ export const THEMES: MindTheme[] = [
     branchColors: ["#9ca3af", "#9ca3af", "#9ca3af", "#9ca3af", "#9ca3af", "#9ca3af"],
     linkColor: "#9ca3af",
     fontFamily: "var(--font-geist-sans), system-ui, sans-serif",
+    free: true,
   },
   {
     id: "colorful",
@@ -62,6 +63,7 @@ export const THEMES: MindTheme[] = [
     branchColors: ["#9ca3af", "#9ca3af", "#9ca3af", "#9ca3af", "#9ca3af"],
     linkColor: "#9ca3af",
     fontFamily: "var(--font-geist-sans), system-ui, sans-serif",
+    free: true,
   },
   {
     id: "blueprint",

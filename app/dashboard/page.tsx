@@ -25,7 +25,7 @@ export default async function DashboardPage() {
   const [{ data: maps }, { data: profile }] = await Promise.all([
     supabase
       .from("mindmaps")
-      .select("id, title, created_at, updated_at, thumbnail_url")
+      .select("id, title, created_at, updated_at, thumbnail_url, tags")
       .order("updated_at", { ascending: false }),
     supabase.from("profiles").select("plan").eq("id", user.id).maybeSingle(),
   ]);

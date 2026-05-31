@@ -9,6 +9,7 @@ interface MapRow {
   created_at: string;
   updated_at: string;
   thumbnail_url: string | null;
+  tags: string[] | null;
 }
 
 type SortKey = "updated_desc" | "updated_asc" | "created_desc" | "created_asc" | "title_asc" | "title_desc";
@@ -51,18 +52,28 @@ export default function DashboardClient({
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  // local copy so rename updates the UI without a full server refetch
   const [maps, setMaps] = useState<MapRow[]>(initialMaps);
   const [query, setQuery] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("updated_desc");
+  const [activeTag, setActiveTag] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
+  const [taggingId, setTaggingId] = useState<string | null>(null);
+  const [tagValue, setTagValue] = useState("");
+
+  const allTags = useMemo(() => {
+    const set = new Set<string>();
+    maps.forEach((m) => (m.tags ?? []).forEach((t) => set.add(t)));
+    return Array.from(set).sort();
+  }, [maps]);
 
   const filteredSorted = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const filtered = q ? maps.filter((m) => m.title.toLowerCase().includes(q)) : maps;
+    let filtered = maps;
+    if (q) filtered = filtered.filter((m) => m.title.toLowerCase().includes(q));
+    if (activeTag) filtered = filtered.filter((m) => (m.tags ?? []).includes(activeTag));
     return sortMaps(filtered, sortKey);
-  }, [maps, query, sortKey]);
+  }, [maps, query, sortKey, activeTag]);
 
   const createMap = async () => {
     setBusy(true);
@@ -74,6 +85,22 @@ export default function DashboardClient({
         return;
       }
       router.push(`/editor?id=${data.id}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const duplicate = async (id: string) => {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/maps/${id}/duplicate`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.message || data.error || "コピーに失敗しました");
+        return;
+      }
+      // refetch for the new row — simpler than reconstructing client-side
+      router.refresh();
     } finally {
       setBusy(false);
     }
@@ -98,7 +125,6 @@ export default function DashboardClient({
     if (!id) return;
     const target = maps.find((m) => m.id === id);
     if (!target || !title || title === target.title) return;
-    // optimistic update — revert if the server says no
     setMaps((prev) => prev.map((m) => (m.id === id ? { ...m, title } : m)));
     const res = await fetch(`/api/maps/${id}`, {
       method: "PUT",
@@ -108,6 +134,35 @@ export default function DashboardClient({
     if (!res.ok) {
       setMaps((prev) => prev.map((m) => (m.id === id ? { ...m, title: target.title } : m)));
       alert("リネームに失敗しました");
+    }
+  };
+
+  const startTagging = (m: MapRow) => {
+    setTaggingId(m.id);
+    setTagValue((m.tags ?? []).join(", "));
+  };
+
+  const commitTags = async () => {
+    const id = taggingId;
+    setTaggingId(null);
+    if (!id) return;
+    const tags = tagValue
+      .split(/[,、]/)
+      .map((t) => t.trim())
+      .filter((t) => t.length > 0)
+      .slice(0, 20);
+    const target = maps.find((m) => m.id === id);
+    if (!target) return;
+    const prevTags = target.tags ?? [];
+    setMaps((prev) => prev.map((m) => (m.id === id ? { ...m, tags } : m)));
+    const res = await fetch(`/api/maps/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tags }),
+    });
+    if (!res.ok) {
+      setMaps((prev) => prev.map((m) => (m.id === id ? { ...m, tags: prevTags } : m)));
+      alert("タグ更新に失敗しました");
     }
   };
 
@@ -175,9 +230,31 @@ export default function DashboardClient({
         </select>
       </div>
 
+      {/* tag filter chips */}
+      {allTags.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-gray-500 mr-1">タグ:</span>
+          <button
+            onClick={() => setActiveTag(null)}
+            className={`rounded-full px-3 py-1 text-xs border ${activeTag === null ? "border-blue-500 bg-blue-50 text-blue-700" : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"}`}
+          >
+            すべて
+          </button>
+          {allTags.map((t) => (
+            <button
+              key={t}
+              onClick={() => setActiveTag(activeTag === t ? null : t)}
+              className={`rounded-full px-3 py-1 text-xs border ${activeTag === t ? "border-blue-500 bg-blue-50 text-blue-700" : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"}`}
+            >
+              #{t}
+            </button>
+          ))}
+        </div>
+      )}
+
       {filteredSorted.length === 0 ? (
         <p className="rounded-lg border border-dashed border-gray-300 p-10 text-center text-gray-400">
-          {query ? "該当するマップがありません。" : "まだマップがありません。「新規マップ」から作成しましょう。"}
+          {query || activeTag ? "該当するマップがありません。" : "まだマップがありません。「新規マップ」から作成しましょう。"}
         </p>
       ) : (
         <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -215,12 +292,51 @@ export default function DashboardClient({
                 </div>
               )}
               <div className="text-xs text-gray-400 px-1">{new Date(m.updated_at).toLocaleString("ja-JP")}</div>
-              <button
-                onClick={() => remove(m.id)}
-                className="absolute right-2 top-2 hidden rounded bg-white px-2 py-1 text-xs text-red-600 shadow group-hover:block"
-              >
-                削除
-              </button>
+
+              {/* tags */}
+              <div className="px-1 mt-1">
+                {taggingId === m.id ? (
+                  <input
+                    autoFocus
+                    value={tagValue}
+                    onChange={(e) => setTagValue(e.target.value)}
+                    onBlur={commitTags}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                      if (e.key === "Escape") setTaggingId(null);
+                    }}
+                    placeholder="tag1, tag2"
+                    className="w-full rounded border border-blue-400 px-1 py-0.5 text-xs focus:outline-none"
+                  />
+                ) : (
+                  <div
+                    className="flex flex-wrap gap-1 cursor-text text-xs text-gray-500 min-h-[1.25rem]"
+                    title="クリックでタグ編集"
+                    onClick={() => startTagging(m)}
+                  >
+                    {(m.tags ?? []).length === 0
+                      ? <span className="text-gray-300">+ タグ</span>
+                      : (m.tags ?? []).map((t) => <span key={t} className="rounded bg-gray-100 px-1.5 py-0.5">#{t}</span>)}
+                  </div>
+                )}
+              </div>
+
+              {/* hover actions */}
+              <div className="absolute right-2 top-2 hidden gap-1 group-hover:flex">
+                <button
+                  onClick={() => duplicate(m.id)}
+                  className="rounded bg-white px-2 py-1 text-xs text-gray-700 shadow hover:bg-gray-50"
+                  title="コピー"
+                >
+                  コピー
+                </button>
+                <button
+                  onClick={() => remove(m.id)}
+                  className="rounded bg-white px-2 py-1 text-xs text-red-600 shadow hover:bg-red-50"
+                >
+                  削除
+                </button>
+              </div>
             </li>
           ))}
         </ul>

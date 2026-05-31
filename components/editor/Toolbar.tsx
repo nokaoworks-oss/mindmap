@@ -3,9 +3,13 @@
 import { useRef, useState } from "react";
 import { useMapStore } from "@/lib/store/mapStore";
 import { exportJSON, exportPNG, exportPDF, importJSON } from "@/lib/editor/export";
-import { THEMES, getTheme } from "@/lib/editor/themes";
+import { THEMES, getTheme, DEFAULT_THEME } from "@/lib/editor/themes";
 import type { LayoutType } from "@/lib/editor/types";
+import { useUserPlan } from "@/lib/hooks/useUserPlan";
+import { canExport } from "@/lib/plans";
 import LayoutPicker from "./LayoutPicker";
+import ShareDialog from "./ShareDialog";
+import VersionDialog from "./VersionDialog";
 
 // Two-row tool button: label on top, icon below (EdrawMind-style).
 function ToolButton({
@@ -81,6 +85,21 @@ export default function Toolbar() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [exporting, setExporting] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [versionOpen, setVersionOpen] = useState(false);
+  const cloudMapId = useMapStore((s) => s.cloudMapId);
+  const { plan, authenticated } = useUserPlan();
+  const planLimited = authenticated; // only enforce paywall once we know the user
+  const themeAllowed = (id: string) => {
+    if (!planLimited || plan.themes === "all") return true;
+    return THEMES.find((t) => t.id === id)?.free === true;
+  };
+  const blockedExport = (fmt: "png" | "pdf" | "json") => planLimited && !canExport(plan, fmt);
+  const proPrompt = (label: string) => {
+    if (confirm(`「${label}」は Pro プランの機能です。アップグレードページを開きますか？`)) {
+      window.location.href = "/pricing";
+    }
+  };
 
   const getDoc = () => useMapStore.getState().doc;
   const getTitle = () => useMapStore.getState().title;
@@ -207,14 +226,22 @@ export default function Toolbar() {
         <select
           value={themeId}
           onChange={(e) => {
-            const t = THEMES.find((th) => th.id === e.target.value);
+            const id = e.target.value;
+            if (!themeAllowed(id)) {
+              proPrompt(`「${THEMES.find((t) => t.id === id)?.name}」テーマ`);
+              // revert to a free theme
+              const fallback = THEMES.find((t) => t.free) ?? DEFAULT_THEME;
+              setTheme(fallback);
+              return;
+            }
+            const t = THEMES.find((th) => th.id === id);
             if (t) setTheme(t);
           }}
           className="rounded border border-gray-200 bg-white px-2 py-1 text-sm"
         >
           {THEMES.map((t) => (
             <option key={t.id} value={t.id}>
-              {t.name}
+              {t.name}{!themeAllowed(t.id) ? " 🔒" : ""}
             </option>
           ))}
         </select>
@@ -228,15 +255,24 @@ export default function Toolbar() {
           </svg>
         </ToolButton>
         {menuOpen && (
-          <div className="absolute right-0 z-20 mt-1 w-40 rounded-md border border-gray-200 bg-white py-1 shadow-lg">
-            <button className="block w-full px-3 py-1.5 text-left text-sm hover:bg-gray-50" onClick={() => runExport(() => exportPNG(svg()!, getDoc(), getTitle()))}>
-              PNG画像
+          <div className="absolute right-0 z-20 mt-1 w-44 rounded-md border border-gray-200 bg-white py-1 shadow-lg">
+            <button
+              className="block w-full px-3 py-1.5 text-left text-sm hover:bg-gray-50"
+              onClick={() => blockedExport("png") ? proPrompt("PNG 出力") : runExport(() => exportPNG(svg()!, getDoc(), getTitle()))}
+            >
+              PNG画像 {blockedExport("png") && "🔒"}
             </button>
-            <button className="block w-full px-3 py-1.5 text-left text-sm hover:bg-gray-50" onClick={() => runExport(() => exportPDF(svg()!, getDoc(), getTitle()))}>
-              PDF
+            <button
+              className="block w-full px-3 py-1.5 text-left text-sm hover:bg-gray-50"
+              onClick={() => blockedExport("pdf") ? proPrompt("PDF 出力") : runExport(() => exportPDF(svg()!, getDoc(), getTitle()))}
+            >
+              PDF {blockedExport("pdf") && "🔒"}
             </button>
-            <button className="block w-full px-3 py-1.5 text-left text-sm hover:bg-gray-50" onClick={() => runExport(() => exportJSON(getDoc(), getTitle()))}>
-              JSON（保存）
+            <button
+              className="block w-full px-3 py-1.5 text-left text-sm hover:bg-gray-50"
+              onClick={() => blockedExport("json") ? proPrompt("JSON 保存") : runExport(() => exportJSON(getDoc(), getTitle()))}
+            >
+              JSON（保存） {blockedExport("json") && "🔒"}
             </button>
           </div>
         )}
@@ -248,6 +284,40 @@ export default function Toolbar() {
         </svg>
       </ToolButton>
       <input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={onImport} />
+
+      {cloudMapId && (
+        <>
+          <ToolButton
+            label="共有"
+            title="公開リンクを発行・取消"
+            onClick={() => setShareOpen(true)}
+          >
+            <svg {...I}>
+              <circle cx="6" cy="12" r="2.5" />
+              <circle cx="18" cy="6" r="2.5" />
+              <circle cx="18" cy="18" r="2.5" />
+              <path d="M8 11l8-4M8 13l8 4" />
+            </svg>
+          </ToolButton>
+          <ToolButton
+            label="履歴"
+            title="バージョン履歴を見る"
+            onClick={() => setVersionOpen(true)}
+          >
+            <svg {...I}>
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v5l3 2" />
+            </svg>
+          </ToolButton>
+          <ShareDialog mapId={cloudMapId} open={shareOpen} onClose={() => setShareOpen(false)} />
+          <VersionDialog
+            mapId={cloudMapId}
+            open={versionOpen}
+            onClose={() => setVersionOpen(false)}
+            onRestored={() => window.location.reload()}
+          />
+        </>
+      )}
     </div>
   );
 }

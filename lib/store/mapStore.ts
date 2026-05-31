@@ -40,6 +40,7 @@ const BOUNDARY_COLORS = ["#6366f1", "#16a34a", "#ea580c", "#db2777", "#0891b2", 
 interface MapState {
   doc: MindDoc;
   title: string;
+  cloudMapId: string | null; // when set, this map is backed by /api/maps/[id]; null = local
   selectedIds: string[];
   boundarySelectedId: string | null;
   relationSelectedId: string | null;
@@ -122,6 +123,7 @@ export const useMapStore = create<MapState>((set, get) => {
   return {
     doc: createEmptyDoc(),
     title: "無題のマインドマップ",
+    cloudMapId: null,
     selectedIds: [],
     boundarySelectedId: null,
     relationSelectedId: null,

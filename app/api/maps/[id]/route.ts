@@ -14,7 +14,7 @@ export async function GET(_req: Request, { params }: Params) {
 
   const { data, error } = await supabase
     .from("mindmaps")
-    .select("id, title, doc, updated_at")
+    .select("id, title, doc, updated_at, public_token, tags")
     .eq("id", id)
     .maybeSingle();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -33,12 +33,19 @@ export async function PUT(req: Request, { params }: Params) {
   const body = await req.json().catch(() => null);
   if (!body) return NextResponse.json({ error: "Invalid body" }, { status: 400 });
 
-  // Partial updates: any of title / doc / thumbnail_url may be supplied. Used by both
-  // the editor autosave (sends all three) and dashboard rename (sends title only).
+  // Partial updates: any of title / doc / thumbnail_url / tags may be supplied. Used by
+  // editor autosave, dashboard rename, and dashboard tag-edit.
   const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (typeof body.title === "string") update.title = body.title;
   if (body.doc !== undefined) update.doc = body.doc;
   if (typeof body.thumbnail_url === "string") update.thumbnail_url = body.thumbnail_url;
+  if (Array.isArray(body.tags)) {
+    update.tags = body.tags
+      .filter((t: unknown): t is string => typeof t === "string")
+      .map((t: string) => t.trim())
+      .filter((t: string) => t.length > 0 && t.length <= 32)
+      .slice(0, 20);
+  }
   if (Object.keys(update).length === 1) {
     return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
   }

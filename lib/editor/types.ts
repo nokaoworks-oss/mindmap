@@ -32,6 +32,7 @@ export interface MindTheme {
   linkColor: string;
   fontFamily: string;
   sharp?: boolean; // draw connectors with sharp right-angle corners instead of rounded curves
+  free?: boolean;  // available on the Free plan (omitted = Pro-only)
 }
 
 export type LayoutType =

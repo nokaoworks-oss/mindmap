@@ -4,6 +4,7 @@ import { useMapStore } from "@/lib/store/mapStore";
 import type { MindDoc, MindNode, NodeStyle } from "@/lib/editor/types";
 import { docRoots } from "@/lib/editor/types";
 import { getTheme } from "@/lib/editor/themes";
+import CommentsBox from "./CommentsBox";
 
 const ICONS = [
   "⭐", "✅", "❗", "💡", "🔥", "📌", "❤️", "⚠️", "🎯", "📝", "🚀", "🔖",
@@ -313,6 +314,16 @@ export default function StylePanel() {
       >
         スタイルをリセット
       </button>
+
+      {/* Comments are only available on cloud-backed maps (need a stable id + auth). */}
+      <CommentsBoxIfCloud nodeId={node.id} />
     </aside>
   );
+}
+
+// Renders <CommentsBox> only when the current map is cloud-backed; otherwise it stays empty.
+function CommentsBoxIfCloud({ nodeId }: { nodeId: string }) {
+  const cloudMapId = useMapStore((s) => s.cloudMapId);
+  if (!cloudMapId) return null;
+  return <CommentsBox mapId={cloudMapId} nodeId={nodeId} />;
 }
