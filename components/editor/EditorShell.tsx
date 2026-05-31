@@ -5,6 +5,8 @@ import Toolbar from "./Toolbar";
 import MindMapCanvas from "./MindMapCanvas";
 import StylePanel from "./StylePanel";
 import { useMapStore } from "@/lib/store/mapStore";
+import { generateThumbnailDataUri } from "@/lib/editor/thumbnail";
+import type { MindDoc } from "@/lib/editor/types";
 
 const STORAGE_KEY = "mindmap:autosave";
 
@@ -59,10 +61,13 @@ export default function EditorShell() {
       t = setTimeout(async () => {
         try {
           if (mapId.current) {
+            // Generate a small SVG thumbnail so the dashboard can show a preview without
+            // having to download every map's full doc.
+            const thumbnail_url = generateThumbnailDataUri(state.doc as MindDoc);
             await fetch(`/api/maps/${mapId.current}`, {
               method: "PUT",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ title: state.title, doc: state.doc }),
+              body: JSON.stringify({ title: state.title, doc: state.doc, thumbnail_url }),
             });
           } else {
             localStorage.setItem(STORAGE_KEY, JSON.stringify({ title: state.title, doc: state.doc }));

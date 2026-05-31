@@ -1,16 +1,47 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 interface MapRow {
   id: string;
   title: string;
+  created_at: string;
   updated_at: string;
+  thumbnail_url: string | null;
+}
+
+type SortKey = "updated_desc" | "updated_asc" | "created_desc" | "created_asc" | "title_asc" | "title_desc";
+
+const SORT_OPTIONS: { value: SortKey; label: string }[] = [
+  { value: "updated_desc", label: "更新が新しい順" },
+  { value: "updated_asc", label: "更新が古い順" },
+  { value: "created_desc", label: "作成が新しい順" },
+  { value: "created_asc", label: "作成が古い順" },
+  { value: "title_asc", label: "タイトル (昇順)" },
+  { value: "title_desc", label: "タイトル (降順)" },
+];
+
+function sortMaps(maps: MapRow[], key: SortKey): MapRow[] {
+  const copy = [...maps];
+  switch (key) {
+    case "updated_desc":
+      return copy.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    case "updated_asc":
+      return copy.sort((a, b) => a.updated_at.localeCompare(b.updated_at));
+    case "created_desc":
+      return copy.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    case "created_asc":
+      return copy.sort((a, b) => a.created_at.localeCompare(b.created_at));
+    case "title_asc":
+      return copy.sort((a, b) => a.title.localeCompare(b.title, "ja"));
+    case "title_desc":
+      return copy.sort((a, b) => b.title.localeCompare(a.title, "ja"));
+  }
 }
 
 export default function DashboardClient({
-  maps,
+  maps: initialMaps,
   planName,
   isPro,
 }: {
@@ -20,6 +51,18 @@ export default function DashboardClient({
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  // local copy so rename updates the UI without a full server refetch
+  const [maps, setMaps] = useState<MapRow[]>(initialMaps);
+  const [query, setQuery] = useState("");
+  const [sortKey, setSortKey] = useState<SortKey>("updated_desc");
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+
+  const filteredSorted = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const filtered = q ? maps.filter((m) => m.title.toLowerCase().includes(q)) : maps;
+    return sortMaps(filtered, sortKey);
+  }, [maps, query, sortKey]);
 
   const createMap = async () => {
     setBusy(true);
@@ -39,8 +82,33 @@ export default function DashboardClient({
   const remove = async (id: string) => {
     if (!confirm("このマップを削除しますか？")) return;
     const res = await fetch(`/api/maps/${id}`, { method: "DELETE" });
-    if (res.ok) router.refresh();
+    if (res.ok) setMaps((prev) => prev.filter((m) => m.id !== id));
     else alert("削除に失敗しました");
+  };
+
+  const startRename = (m: MapRow) => {
+    setRenamingId(m.id);
+    setRenameValue(m.title);
+  };
+
+  const commitRename = async () => {
+    const id = renamingId;
+    const title = renameValue.trim();
+    setRenamingId(null);
+    if (!id) return;
+    const target = maps.find((m) => m.id === id);
+    if (!target || !title || title === target.title) return;
+    // optimistic update — revert if the server says no
+    setMaps((prev) => prev.map((m) => (m.id === id ? { ...m, title } : m)));
+    const res = await fetch(`/api/maps/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+    });
+    if (!res.ok) {
+      setMaps((prev) => prev.map((m) => (m.id === id ? { ...m, title: target.title } : m)));
+      alert("リネームに失敗しました");
+    }
   };
 
   const goBilling = async (path: string) => {
@@ -56,8 +124,8 @@ export default function DashboardClient({
   };
 
   return (
-    <div className="mx-auto max-w-4xl p-8">
-      <div className="mb-6 flex items-center justify-between">
+    <div className="mx-auto max-w-5xl p-8">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">マイマップ</h1>
           <p className="text-sm text-gray-500">
@@ -80,19 +148,73 @@ export default function DashboardClient({
         </div>
       </div>
 
-      {maps.length === 0 ? (
+      {/* search + sort bar */}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-[240px]">
+          <input
+            type="search"
+            placeholder="タイトルで検索…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-3 text-sm focus:border-blue-500 focus:outline-none"
+          />
+          <svg className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3-3" />
+          </svg>
+        </div>
+        <select
+          value={sortKey}
+          onChange={(e) => setSortKey(e.target.value as SortKey)}
+          className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+          aria-label="並び替え"
+        >
+          {SORT_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>{o.label}</option>
+          ))}
+        </select>
+      </div>
+
+      {filteredSorted.length === 0 ? (
         <p className="rounded-lg border border-dashed border-gray-300 p-10 text-center text-gray-400">
-          まだマップがありません。「新規マップ」から作成しましょう。
+          {query ? "該当するマップがありません。" : "まだマップがありません。「新規マップ」から作成しましょう。"}
         </p>
       ) : (
-        <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-          {maps.map((m) => (
-            <li key={m.id} className="group relative rounded-lg border border-gray-200 bg-white p-4 hover:shadow">
+        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {filteredSorted.map((m) => (
+            <li key={m.id} className="group relative rounded-lg border border-gray-200 bg-white p-3 hover:shadow">
               <a href={`/editor?id=${m.id}`} className="block">
-                <div className="mb-6 h-20 rounded bg-gradient-to-br from-blue-50 to-gray-100" />
-                <div className="truncate font-medium">{m.title}</div>
-                <div className="text-xs text-gray-400">{new Date(m.updated_at).toLocaleString("ja-JP")}</div>
+                <div className="mb-3 flex h-28 items-center justify-center overflow-hidden rounded bg-gray-50">
+                  {m.thumbnail_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- data: URI, no Next/Image optimization possible
+                    <img src={m.thumbnail_url} alt="" className="max-h-full max-w-full" />
+                  ) : (
+                    <span className="text-xs text-gray-400">サムネイル未生成</span>
+                  )}
+                </div>
               </a>
+              {renamingId === m.id ? (
+                <input
+                  autoFocus
+                  value={renameValue}
+                  onChange={(e) => setRenameValue(e.target.value)}
+                  onBlur={commitRename}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                    if (e.key === "Escape") setRenamingId(null);
+                  }}
+                  className="w-full rounded border border-blue-400 px-1 py-0.5 text-sm focus:outline-none"
+                />
+              ) : (
+                <div
+                  className="cursor-text truncate font-medium hover:bg-gray-50 rounded px-1 py-0.5"
+                  title="クリックでリネーム"
+                  onClick={() => startRename(m)}
+                >
+                  {m.title}
+                </div>
+              )}
+              <div className="text-xs text-gray-400 px-1">{new Date(m.updated_at).toLocaleString("ja-JP")}</div>
               <button
                 onClick={() => remove(m.id)}
                 className="absolute right-2 top-2 hidden rounded bg-white px-2 py-1 text-xs text-red-600 shadow group-hover:block"

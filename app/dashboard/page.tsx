@@ -23,7 +23,10 @@ export default async function DashboardPage() {
   if (!user) redirect("/login?next=/dashboard");
 
   const [{ data: maps }, { data: profile }] = await Promise.all([
-    supabase.from("mindmaps").select("id, title, updated_at").order("updated_at", { ascending: false }),
+    supabase
+      .from("mindmaps")
+      .select("id, title, created_at, updated_at, thumbnail_url")
+      .order("updated_at", { ascending: false }),
     supabase.from("profiles").select("plan").eq("id", user.id).maybeSingle(),
   ]);
 

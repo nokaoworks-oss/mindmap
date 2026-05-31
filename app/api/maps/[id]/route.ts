@@ -31,12 +31,19 @@ export async function PUT(req: Request, { params }: Params) {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await req.json().catch(() => null);
-  if (!body || !body.doc) return NextResponse.json({ error: "Invalid body" }, { status: 400 });
+  if (!body) return NextResponse.json({ error: "Invalid body" }, { status: 400 });
 
-  const { error } = await supabase
-    .from("mindmaps")
-    .update({ title: body.title, doc: body.doc, updated_at: new Date().toISOString() })
-    .eq("id", id);
+  // Partial updates: any of title / doc / thumbnail_url may be supplied. Used by both
+  // the editor autosave (sends all three) and dashboard rename (sends title only).
+  const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  if (typeof body.title === "string") update.title = body.title;
+  if (body.doc !== undefined) update.doc = body.doc;
+  if (typeof body.thumbnail_url === "string") update.thumbnail_url = body.thumbnail_url;
+  if (Object.keys(update).length === 1) {
+    return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
+  }
+
+  const { error } = await supabase.from("mindmaps").update(update).eq("id", id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ ok: true });
 }
