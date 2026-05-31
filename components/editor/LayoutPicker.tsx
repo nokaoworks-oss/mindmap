@@ -7,9 +7,9 @@ export const LAYOUT_GROUPS: { group: string; items: { value: LayoutType; label: 
   {
     group: "マインドマップ",
     items: [
-      { value: "map-both", label: "両側マップ" },
       { value: "map-right", label: "右マップ" },
       { value: "map-left", label: "左マップ" },
+      { value: "map-both", label: "両側マップ" },
     ],
   },
   {
@@ -17,7 +17,7 @@ export const LAYOUT_GROUPS: { group: string; items: { value: LayoutType; label: 
     items: [
       { value: "tree-right", label: "右ツリー" },
       { value: "tree-left", label: "左ツリー" },
-      { value: "tree-down", label: "下ツリー" },
+      { value: "tree-both", label: "両ツリー" },
     ],
   },
   {
@@ -25,20 +25,24 @@ export const LAYOUT_GROUPS: { group: string; items: { value: LayoutType; label: 
     items: [
       { value: "org", label: "組織図(下)" },
       { value: "org-up", label: "組織図(上)" },
+      { value: "org-both", label: "組織図(上下)" },
     ],
   },
   {
     group: "タイムライン",
     items: [
-      { value: "timeline", label: "横タイムライン" },
-      { value: "timeline-down", label: "縦タイムライン" },
+      { value: "timeline", label: "タイムライン(右)" },
+      { value: "timeline-left", label: "タイムライン(左)" },
+      { value: "timeline-down", label: "タイムライン(下)" },
+      { value: "timeline-up", label: "タイムライン(上)" },
+      { value: "timeline-snake", label: "時系列" },
     ],
   },
   {
-    group: "魚の骨図",
+    group: "ツリーテーブル",
     items: [
-      { value: "fishbone", label: "魚の骨(右)" },
-      { value: "fishbone-left", label: "魚の骨(左)" },
+      { value: "table-v", label: "縦テーブル" },
+      { value: "table-h", label: "横テーブル" },
     ],
   },
 ];
@@ -166,6 +170,81 @@ export function LayoutIcon({ type, className }: { type: LayoutType; className?: 
           {box(3, 15)}
         </svg>
       );
+    case "tree-both":
+      return (
+        <svg {...common}>
+          <path d="M12 6 V18 M12 9 H16 M12 16 H16 M12 12 H8 M12 18 H8" fill="none" stroke={C} strokeWidth={1.2} />
+          {box(8.5, 1.5, 7, 6, "#dbeafe")}
+          {box(17, 6)}
+          {box(17, 13)}
+          {box(0, 9)}
+          {box(0, 15)}
+        </svg>
+      );
+    case "org-both":
+      return (
+        <svg {...common}>
+          <path d="M12 6 V11 M12 13 V18 M5 11 H19 M5 11 V8 M19 11 V8 M5 13 H19 M5 13 V16 M19 13 V16" fill="none" stroke={C} strokeWidth={1.2} />
+          {box(8.5, 9.5, 7, 5, "#dbeafe")}
+          {box(2, 4)}
+          {box(15, 4)}
+          {box(2, 16)}
+          {box(15, 16)}
+        </svg>
+      );
+    case "timeline-left":
+      return (
+        <svg {...common}>
+          <path d="M3 12 H20" fill="none" stroke={C} strokeWidth={1.4} />
+          {box(18, 9, 5, 6, "#dbeafe")}
+          {box(13, 4)}
+          {box(13, 14)}
+          {box(2, 9)}
+        </svg>
+      );
+    case "timeline-up":
+      return (
+        <svg {...common}>
+          <path d="M12 3 V21" fill="none" stroke={C} strokeWidth={1.4} />
+          {box(9, 18, 6, 5, "#dbeafe")}
+          {box(2, 14)}
+          {box(14, 14)}
+          {box(8, 4)}
+        </svg>
+      );
+    case "timeline-snake":
+      return (
+        <svg {...common}>
+          <path d="M3 6 H21 C22 6 22 10 21 10 H3 C2 10 2 14 3 14 H21" fill="none" stroke={C} strokeWidth={1.2} />
+          {box(0.5, 4, 4, 4, "#dbeafe")}
+          {box(8, 4)}
+          {box(16, 4)}
+          {box(8, 12)}
+          {box(2, 12)}
+        </svg>
+      );
+    case "table-v":
+      return (
+        <svg {...common}>
+          <rect x={2} y={3} width={5} height={18} fill="#dbeafe" stroke={N} strokeWidth={1.2} />
+          <rect x={7} y={3} width={8} height={6} fill="#fff" stroke={N} strokeWidth={1.2} />
+          <rect x={7} y={9} width={8} height={6} fill="#fff" stroke={N} strokeWidth={1.2} />
+          <rect x={7} y={15} width={8} height={6} fill="#fff" stroke={N} strokeWidth={1.2} />
+          <rect x={15} y={9} width={7} height={3} fill="#fff" stroke={N} strokeWidth={1.2} />
+          <rect x={15} y={12} width={7} height={3} fill="#fff" stroke={N} strokeWidth={1.2} />
+        </svg>
+      );
+    case "table-h":
+      return (
+        <svg {...common}>
+          <rect x={3} y={2} width={18} height={5} fill="#dbeafe" stroke={N} strokeWidth={1.2} />
+          <rect x={3} y={7} width={6} height={7} fill="#fff" stroke={N} strokeWidth={1.2} />
+          <rect x={9} y={7} width={6} height={7} fill="#fff" stroke={N} strokeWidth={1.2} />
+          <rect x={15} y={7} width={6} height={7} fill="#fff" stroke={N} strokeWidth={1.2} />
+          <rect x={9} y={14} width={3} height={7} fill="#fff" stroke={N} strokeWidth={1.2} />
+          <rect x={12} y={14} width={3} height={7} fill="#fff" stroke={N} strokeWidth={1.2} />
+        </svg>
+      );
   }
 }
 
@@ -195,7 +274,7 @@ export default function LayoutPicker({
   }, [open]);
 
   return (
-    <div ref={ref} className="relative flex items-center gap-1 text-sm text-gray-600">
+    <div ref={ref} className="relative flex flex-col items-center gap-0.5 text-[11px] text-gray-600">
       <span>{isRootTarget ? "レイアウト" : "このノード以下"}</span>
       <button
         type="button"

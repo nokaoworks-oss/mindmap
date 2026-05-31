@@ -5,7 +5,10 @@ import type { MindDoc, MindNode, NodeStyle } from "@/lib/editor/types";
 import { docRoots } from "@/lib/editor/types";
 import { getTheme } from "@/lib/editor/themes";
 
-const ICONS = ["⭐", "✅", "❗", "💡", "🔥", "📌", "❤️", "⚠️", "🎯", "📝", "🚀", "🔖"];
+const ICONS = [
+  "⭐", "✅", "❗", "💡", "🔥", "📌", "❤️", "⚠️", "🎯", "📝", "🚀", "🔖",
+  "1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟",
+];
 const SHAPES: { value: NonNullable<NodeStyle["shape"]>; label: string }[] = [
   { value: "rounded", label: "角丸" },
   { value: "rect", label: "四角" },
@@ -140,11 +143,54 @@ function SummaryEditor({ id }: { id: string }) {
   );
 }
 
+function CalloutEditor({ id }: { id: string }) {
+  const doc = useMapStore((s) => s.doc);
+  const updateCallout = useMapStore((s) => s.updateCallout);
+  const removeCallout = useMapStore((s) => s.removeCallout);
+  const c = doc.callouts?.find((x) => x.id === id);
+  if (!c) return <aside className="w-64 shrink-0 border-l border-gray-200 bg-white" />;
+  const fs = c.fontSize ?? 14;
+  return (
+    <aside className="w-64 shrink-0 border-l border-gray-200 bg-white p-4">
+      <h3 className="mb-3 text-sm font-semibold text-gray-700">吹き出し</h3>
+      <label className="mb-1 block text-sm text-gray-600">テキスト</label>
+      <textarea
+        value={c.text}
+        onChange={(e) => updateCallout(id, { text: e.target.value })}
+        rows={3}
+        className="mb-3 w-full resize-none rounded border border-gray-300 px-2 py-1 text-sm focus:border-blue-500 focus:outline-none"
+      />
+      <div className="mb-1 text-sm text-gray-600">背景色</div>
+      <div className="mb-3 flex flex-wrap gap-1">
+        {["#fef9c3", "#fee2e2", "#dbeafe", "#dcfce7", "#f3e8ff", "#ffffff"].map((col) => (
+          <button key={col} onClick={() => updateCallout(id, { background: col })} className={`h-7 w-7 rounded-full border-2 ${c.background === col ? "border-gray-800" : "border-gray-200"}`} style={{ background: col }} />
+        ))}
+      </div>
+      <div className="mb-1 text-sm text-gray-600">枠線色</div>
+      <div className="mb-3 flex flex-wrap gap-1">
+        {PALETTE.map((col) => (
+          <button key={col} onClick={() => updateCallout(id, { color: col })} className={`h-7 w-7 rounded-full border-2 ${c.color === col ? "border-gray-800" : "border-transparent"}`} style={{ background: col }} />
+        ))}
+      </div>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <span className="text-sm text-gray-600">文字サイズ</span>
+        <input type="range" min={10} max={28} value={fs} onChange={(e) => updateCallout(id, { fontSize: Number(e.target.value) })} className="w-28" />
+        <span className="w-6 text-right text-xs text-gray-500">{fs}</span>
+      </div>
+      <p className="mb-3 text-xs text-gray-400">本体ドラッグで移動、四隅でサイズ変更、しっぽの先端ハンドルで吹き出し元を変更できます。</p>
+      <button onClick={() => removeCallout(id)} className="w-full rounded border border-red-200 py-1.5 text-sm text-red-600 hover:bg-red-50">
+        吹き出しを削除
+      </button>
+    </aside>
+  );
+}
+
 export default function StylePanel() {
   const selectedIds = useMapStore((s) => s.selectedIds);
   const boundarySelectedId = useMapStore((s) => s.boundarySelectedId);
   const relationSelectedId = useMapStore((s) => s.relationSelectedId);
   const summarySelectedId = useMapStore((s) => s.summarySelectedId);
+  const calloutSelectedId = useMapStore((s) => s.calloutSelectedId);
   const doc = useMapStore((s) => s.doc);
   const setNodeStyle = useMapStore((s) => s.setNodeStyle);
   const clearNodeStyle = useMapStore((s) => s.clearNodeStyle);
@@ -168,6 +214,7 @@ export default function StylePanel() {
   if (boundarySelectedId) return <BoundaryEditor id={boundarySelectedId} />;
   if (relationSelectedId) return <RelationEditor id={relationSelectedId} />;
   if (summarySelectedId) return <SummaryEditor id={summarySelectedId} />;
+  if (calloutSelectedId) return <CalloutEditor id={calloutSelectedId} />;
 
   if (!selectedIds.length) {
     return (

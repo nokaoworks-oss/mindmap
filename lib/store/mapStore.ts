@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { MindDoc, MindNode, NodeStyle, MindTheme, LayoutType } from "@/lib/editor/types";
+import type { MindDoc, MindNode, NodeStyle, MindTheme, LayoutType, Callout } from "@/lib/editor/types";
 import { createNode, createEmptyDoc, createId, docRoots } from "@/lib/editor/types";
 
 interface FoundNode {
@@ -44,6 +44,7 @@ interface MapState {
   boundarySelectedId: string | null;
   relationSelectedId: string | null;
   summarySelectedId: string | null;
+  calloutSelectedId: string | null;
   linkingFrom: string | null; // active 関連線 source while drawing a relation; "" = waiting for source
   editingId: string | null;
   past: MindDoc[];
@@ -62,6 +63,13 @@ interface MapState {
   pasteLines: (id: string, lines: string[]) => void;
   deleteNode: (id: string) => void;
   addFloating: () => void;
+  // 吹き出し (独立オブジェクト — ノードツリーには属さない)
+  addCallout: (at?: { x: number; y: number }) => void;
+  selectCallout: (id: string | null) => void;
+  updateCallout: (id: string, patch: Partial<Callout>) => void;
+  setCalloutTransient: (id: string, patch: Partial<Callout>) => void;
+  removeCallout: (id: string) => void;
+  setFontFamily: (font: string | undefined) => void;
   moveNode: (dragId: string, targetId: string, mode: "child" | "before" | "after") => void;
   beginInteraction: () => void; // push one undo snapshot before a drag begins
   cancelInteraction: () => void; // revert the drag preview (snap back, no history entry)
@@ -118,6 +126,7 @@ export const useMapStore = create<MapState>((set, get) => {
     boundarySelectedId: null,
     relationSelectedId: null,
     summarySelectedId: null,
+    calloutSelectedId: null,
     linkingFrom: null,
     editingId: null,
     past: [],
@@ -126,10 +135,10 @@ export const useMapStore = create<MapState>((set, get) => {
 
     setTitle: (title) => set({ title, dirty: true }),
     setDoc: (doc, markClean = true) =>
-      set({ doc, past: [], future: [], selectedIds: [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, editingId: null, dirty: !markClean }),
+      set({ doc, past: [], future: [], selectedIds: [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null, editingId: null, dirty: !markClean }),
 
     select: (id, additive = false) => {
-      const clear = { boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, editingId: null };
+      const clear = { boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null, editingId: null };
       if (id === null) {
         set({ selectedIds: [], ...clear });
         return;
@@ -142,11 +151,11 @@ export const useMapStore = create<MapState>((set, get) => {
         set({ selectedIds: [id], ...clear });
       }
     },
-    setSelection: (ids) => set({ selectedIds: ids, boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, editingId: null }),
-    selectBoundary: (id) => set({ boundarySelectedId: id, selectedIds: [], relationSelectedId: null, summarySelectedId: null, editingId: null }),
-    selectRelation: (id) => set({ relationSelectedId: id, selectedIds: [], boundarySelectedId: null, summarySelectedId: null, editingId: null }),
-    selectSummary: (id) => set({ summarySelectedId: id, selectedIds: [], boundarySelectedId: null, relationSelectedId: null, editingId: null }),
-    startEditing: (id) => set({ editingId: id, selectedIds: id ? [id] : [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null }),
+    setSelection: (ids) => set({ selectedIds: ids, boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null, editingId: null }),
+    selectBoundary: (id) => set({ boundarySelectedId: id, selectedIds: [], relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null, editingId: null }),
+    selectRelation: (id) => set({ relationSelectedId: id, selectedIds: [], boundarySelectedId: null, summarySelectedId: null, calloutSelectedId: null, editingId: null }),
+    selectSummary: (id) => set({ summarySelectedId: id, selectedIds: [], boundarySelectedId: null, relationSelectedId: null, calloutSelectedId: null, editingId: null }),
+    startEditing: (id) => set({ editingId: id, selectedIds: id ? [id] : [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null }),
 
     setText: (id, text) =>
       commit((d) => {
@@ -242,6 +251,53 @@ export const useMapStore = create<MapState>((set, get) => {
       });
       set({ editingId: node.id, selectedIds: [node.id] });
     },
+
+    // 吹き出し: free annotation, NOT part of the node tree. Tail tip is independent so the
+    // user can point it anywhere (PowerPoint-style).
+    addCallout: (at) => {
+      const id = createId();
+      const count = get().doc.callouts?.length ?? 0;
+      const x = at?.x ?? 220 + count * 30;
+      const y = at?.y ?? -200 + count * 40;
+      const callout: Callout = {
+        id, text: "吹き出し",
+        x, y, w: 180, h: 64,
+        tipX: x - 60, tipY: y + 110, // default tail points to the lower-left
+        background: "#fef9c3", color: "#a16207",
+      };
+      commit((d) => {
+        d.callouts = [...(d.callouts ?? []), callout];
+      });
+      set({ calloutSelectedId: id, selectedIds: [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, editingId: null });
+    },
+
+    selectCallout: (id) => set({ calloutSelectedId: id, selectedIds: [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, editingId: null }),
+
+    updateCallout: (id, patch) =>
+      commit((d) => {
+        const c = (d.callouts ?? []).find((x) => x.id === id);
+        if (c) Object.assign(c, patch);
+      }),
+
+    // transient: live drag (resize/move/tail) — no extra history entry per move
+    setCalloutTransient: (id, patch) => {
+      const next = clone(get().doc);
+      const c = (next.callouts ?? []).find((x) => x.id === id);
+      if (!c) return;
+      Object.assign(c, patch);
+      set({ doc: next, dirty: true });
+    },
+
+    removeCallout: (id) =>
+      commit((d) => {
+        d.callouts = (d.callouts ?? []).filter((c) => c.id !== id);
+      }),
+
+    setFontFamily: (font) =>
+      commit((d) => {
+        if (font) d.fontFamily = font;
+        else delete d.fontFamily;
+      }),
 
     moveNode: (dragId, targetId, mode) =>
       commit((d) => {
@@ -445,7 +501,7 @@ export const useMapStore = create<MapState>((set, get) => {
       }),
 
     // ----- 関連線 (relations) -----
-    startLinking: () => set({ linkingFrom: "", selectedIds: [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null }),
+    startLinking: () => set({ linkingFrom: "", selectedIds: [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null }),
     cancelLinking: () => set({ linkingFrom: null }),
     nodeClickedForLink: (id) => {
       const from = get().linkingFrom;

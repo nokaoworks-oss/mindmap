@@ -6,6 +6,7 @@ export interface NodeStyle {
   fontSize?: number;
   fontWeight?: number;
   shape?: "rounded" | "rect" | "pill" | "underline";
+  fontFamily?: string;
 }
 
 export interface MindNode {
@@ -37,18 +38,26 @@ export type LayoutType =
   // マインドマップ（論理マップ・曲線）
   | "map-right"
   | "map-left"
-  | "map-both"
   // ツリーマップ（直角コネクタ・子を積み上げ）
   | "tree-right"
   | "tree-left"
-  | "tree-down"
+  | "tree-both"
   // 組織図（中央揃え・直角）
-  | "org"
-  | "org-up"
+  | "org"       // 下
+  | "org-up"    // 上
+  | "org-both"  // 上下（半分が上、半分が下）
   // タイムライン
-  | "timeline"
-  | "timeline-down"
-  // 魚の骨図
+  | "timeline"        // 右
+  | "timeline-left"   // 左
+  | "timeline-down"   // 下
+  | "timeline-up"     // 上
+  | "timeline-snake"  // 時系列（S字スネーク）
+  // ツリーテーブル
+  | "table-v"   // 縦テーブル: 深さ方向=右
+  | "table-h"   // 横テーブル: 深さ方向=下
+  // 旧形式（後方互換のため型は残すがUIからは隠す）
+  | "map-both"
+  | "tree-down"
   | "fishbone"
   | "fishbone-left";
 
@@ -81,6 +90,22 @@ export interface Summary {
   color?: string;
 }
 
+// A speech-balloon annotation that lives OUTSIDE the node tree (like PowerPoint callouts).
+// Position, size and tail tip are all free — not connected to a parent node.
+export interface Callout {
+  id: string;
+  text: string;
+  x: number;        // top-left of the body in content coords
+  y: number;
+  w: number;
+  h: number;
+  tipX: number;     // tail tip (absolute content coords)
+  tipY: number;
+  color?: string;       // border + tail color
+  background?: string;  // body fill
+  fontSize?: number;
+}
+
 export interface MindDoc {
   root: MindNode;
   floating?: MindNode[]; // independent trees not attached to root (フローティングトピック)
@@ -88,7 +113,9 @@ export interface MindDoc {
   boundaries?: Boundary[];
   relations?: Relation[];
   summaries?: Summary[];
+  callouts?: Callout[]; // free 吹き出し objects (independent of the node tree)
   layout?: LayoutType;
+  fontFamily?: string; // overrides theme.fontFamily for the whole doc
   version: number;
 }
 

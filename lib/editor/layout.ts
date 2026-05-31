@@ -33,8 +33,8 @@ const PADDING_X = 16;
 const PADDING_Y = 9;
 const MIN_WIDTH = 60;
 const MAX_WIDTH = 760;
-const H_LEVEL_GAP = 100;
-const V_LEVEL_GAP = 84;
+const H_LEVEL_GAP = 64;
+const V_LEVEL_GAP = 72;
 
 // Measure text width with a real canvas so CJK / mixed strings size correctly (the old
 // char-count heuristic underestimated wide glyphs, causing text to spill out of the node).
@@ -157,10 +157,14 @@ function orientationOf(type: LayoutType): Orientation {
   switch (type) {
     case "org":
     case "org-up":
+    case "org-both":
     case "tree-down":
     case "timeline-down":
+    case "timeline-up":
       return "v";
     case "timeline":
+    case "timeline-left":
+    case "timeline-snake":
       return "timeline";
     case "fishbone":
     case "fishbone-left":
@@ -171,15 +175,20 @@ function orientationOf(type: LayoutType): Orientation {
 }
 
 function toggleBottomFor(type: LayoutType): boolean {
-  return type === "org" || type === "tree-down" || type === "timeline-down" || type === "org-up";
+  return type === "org" || type === "org-up" || type === "org-both"
+    || type === "tree-down" || type === "timeline-down" || type === "timeline-up";
 }
 
-type ConnStyle = "curve" | "elbow-v" | "elbow-h" | "line";
+type ConnStyle = "curve" | "elbow-v" | "elbow-h" | "bus-v" | "line";
 function connStyleOf(type: LayoutType): ConnStyle {
-  if (type.startsWith("map-")) return "curve";
+  if (type === "map-right" || type === "map-left" || type === "map-both") return "curve";
   if (type === "fishbone" || type === "fishbone-left") return "line";
-  if (type === "timeline") return "elbow-h";
-  return "elbow-v"; // tree-*, org, org-up, tree-down, timeline-down
+  if (type === "timeline" || type === "timeline-left") return "elbow-h";
+  if (type === "timeline-snake") return "line"; // chain handles its own connectors
+  if (type === "table-v" || type === "table-h") return "line"; // table cells share edges, no connectors
+  // 組織図: T-bus connector (parent's bottom → horizontal bus → child's top)
+  if (type === "org" || type === "org-up" || type === "org-both") return "bus-v";
+  return "elbow-v"; // tree-*, tree-down, timeline-down/up
 }
 
 // ---- core: place a subtree rooted at `rootData` using `type`, honoring per-node layout overrides.
@@ -189,15 +198,29 @@ function connStyleOf(type: LayoutType): ConnStyle {
 function layoutSubtree(rootData: MindNode, type: LayoutType, depth: number, branchIndex: number): PlacedMap {
   switch (type) {
     case "map-both":
-      return layoutBoth(rootData, depth, branchIndex);
+      return layoutBoth(rootData, depth, branchIndex, "map-right", "map-left", "center");
+    case "tree-both":
+      return layoutBoth(rootData, depth, branchIndex, "tree-right", "tree-left", "start");
+    case "org-both":
+      return layoutOrgBoth(rootData, depth, branchIndex);
     case "fishbone":
       return layoutFishbone(rootData, depth, branchIndex, 1);
     case "fishbone-left":
       return layoutFishbone(rootData, depth, branchIndex, -1);
     case "timeline":
-      return layoutTimeline(rootData, depth, branchIndex, "h");
+      return layoutTimeline(rootData, depth, branchIndex, "h", 1);
+    case "timeline-left":
+      return layoutTimeline(rootData, depth, branchIndex, "h", -1);
     case "timeline-down":
-      return layoutTimeline(rootData, depth, branchIndex, "v");
+      return layoutTimeline(rootData, depth, branchIndex, "v", 1);
+    case "timeline-up":
+      return layoutTimeline(rootData, depth, branchIndex, "v", -1);
+    case "timeline-snake":
+      return layoutSnake(rootData, depth, branchIndex);
+    case "table-v":
+      return layoutTable(rootData, depth, branchIndex, true);
+    case "table-h":
+      return layoutTable(rootData, depth, branchIndex, false);
     case "org":
       return layoutDirectional(rootData, "v", 1, type, depth, branchIndex, "center");
     case "org-up":
@@ -286,14 +309,38 @@ function layoutDirectional(
   return placed;
 }
 
-function layoutBoth(rootData: MindNode, depth: number, branchIndex: number): PlacedMap {
+// Symmetric two-sided layouts: half of the children go right (rightType), the other half left
+// (leftType). Children alternate by index so both sides stay roughly balanced.
+function layoutBoth(
+  rootData: MindNode,
+  depth: number,
+  branchIndex: number,
+  rightType: LayoutType,
+  leftType: LayoutType,
+  align: "center" | "start"
+): PlacedMap {
   const kids = rootData.collapsed ? [] : rootData.children;
   const right = kids.filter((_, i) => i % 2 === 0);
   const left = kids.filter((_, i) => i % 2 === 1);
-  const r = layoutDirectional({ ...rootData, children: right }, "h", 1, "map-right", depth, branchIndex, "center");
-  const l = layoutDirectional({ ...rootData, children: left }, "h", -1, "map-left", depth, branchIndex, "center");
+  const r = layoutDirectional({ ...rootData, children: right }, "h", 1, rightType, depth, branchIndex, align);
+  const l = layoutDirectional({ ...rootData, children: left }, "h", -1, leftType, depth, branchIndex, align);
   const placed: PlacedMap = new Map(r);
   l.forEach((v, k) => {
+    if (k !== rootData.id) placed.set(k, v);
+  });
+  return placed;
+}
+
+// 組織図(上下): half of the children go below the root, the other half above. Children
+// alternate by index so both columns stay balanced.
+function layoutOrgBoth(rootData: MindNode, depth: number, branchIndex: number): PlacedMap {
+  const kids = rootData.collapsed ? [] : rootData.children;
+  const down = kids.filter((_, i) => i % 2 === 0);
+  const up = kids.filter((_, i) => i % 2 === 1);
+  const d = layoutDirectional({ ...rootData, children: down }, "v", 1, "org", depth, branchIndex, "center");
+  const u = layoutDirectional({ ...rootData, children: up }, "v", -1, "org-up", depth, branchIndex, "center");
+  const placed: PlacedMap = new Map(d);
+  u.forEach((v, k) => {
     if (k !== rootData.id) placed.set(k, v);
   });
   return placed;
@@ -318,32 +365,169 @@ function layoutFishbone(rootData: MindNode, depth: number, branchIndex: number, 
   return placed;
 }
 
-function layoutTimeline(rootData: MindNode, depth: number, branchIndex: number, orient: "h" | "v"): PlacedMap {
+// Timeline = CHAIN. The root + every direct child sit on a single axis line; each chain link
+// is connected to the next with a straight segment. Sub-trees (grand-children and deeper) of
+// a chain node branch off perpendicular to the chain (horizontal chain → sub-tree drops down
+// with tree-down; vertical chain → sub-tree extends right with tree-right).
+//
+// `dir` = +1 grows right/down from the root; -1 grows left/up.
+function layoutTimeline(rootData: MindNode, depth: number, branchIndex: number, orient: "h" | "v", dir: 1 | -1): PlacedMap {
   const placed: PlacedMap = new Map();
-  const rootSize = placeRoot(placed, rootData, depth, branchIndex, orient === "h" ? "timeline" : "timeline-down");
+  const typeId: LayoutType =
+    orient === "h" ? (dir > 0 ? "timeline" : "timeline-left") : (dir > 0 ? "timeline-down" : "timeline-up");
+  const rootSize = placeRoot(placed, rootData, depth, branchIndex, typeId);
   const kids = rootData.collapsed ? [] : rootData.children;
-  const GAP = 70;
-  if (orient === "h") {
-    let cursorX = rootSize.width / 2 + 80;
-    kids.forEach((child, i) => {
-      const bi = depth === 0 ? i : branchIndex;
-      const sub = layoutSubtree(child, child.layout ?? "org", depth + 1, bi);
-      const b = boundsOf(sub);
-      translate(sub, cursorX - b.minX, rootSize.height / 2 + 60 - b.minY);
-      sub.forEach((v, k) => placed.set(k, v));
-      cursorX += b.maxX - b.minX + GAP;
-    });
-  } else {
-    let cursorY = rootSize.height / 2 + 70;
-    kids.forEach((child, i) => {
-      const bi = depth === 0 ? i : branchIndex;
-      const sub = layoutSubtree(child, child.layout ?? "tree-right", depth + 1, bi);
-      const b = boundsOf(sub);
-      translate(sub, rootSize.width / 2 + 80 - b.minX, cursorY - b.minY);
-      sub.forEach((v, k) => placed.set(k, v));
-      cursorY += b.maxY - b.minY + GAP;
-    });
+  if (!kids.length) return placed;
+
+  const CHAIN_GAP = 80;
+  // sub-tree default layout for each chain child's descendants
+  const subDefault: LayoutType = orient === "h" ? "tree-down" : "tree-right";
+
+  // cursor = signed position of the last placed edge on the chain axis (start at root's edge)
+  let cursor = (orient === "h" ? rootSize.width / 2 : rootSize.height / 2) * dir;
+
+  kids.forEach((child, i) => {
+    const bi = depth === 0 ? i : branchIndex;
+    const sub = layoutSubtree(child, child.layout ?? subDefault, depth + 1, bi);
+    const childPlaced = sub.get(child.id);
+    if (!childPlaced) return;
+    if (orient === "h") {
+      const targetX = cursor + dir * (CHAIN_GAP + childPlaced.width / 2);
+      // sit on the SAME horizontal line as the root (y=0). Sub-tree falls below.
+      translate(sub, targetX - childPlaced.x, 0 - childPlaced.y);
+      cursor = targetX + dir * (childPlaced.width / 2);
+    } else {
+      const targetY = cursor + dir * (CHAIN_GAP + childPlaced.height / 2);
+      // sit on the SAME vertical line as the root (x=0). Sub-tree extends right.
+      translate(sub, 0 - childPlaced.x, targetY - childPlaced.y);
+      cursor = targetY + dir * (childPlaced.height / 2);
+    }
+    sub.forEach((v, k) => placed.set(k, v));
+  });
+  return placed;
+}
+
+// 時系列 (snake): root → child1 → child2 → ... in a single chain that flows right, wraps
+// down at the right edge, flows left, wraps down at the left edge, and so on (boustrophedon).
+// Each chain child's own sub-tree hangs BELOW it in outline (tree-down) style. Chain edges
+// are emitted as extras (sibling-to-sibling) by buildEdges since the data model has all
+// chain children as siblings under the root.
+const SNAKE_CHAIN_GAP = 70;     // horizontal gap between adjacent chain nodes
+const SNAKE_ROW_BASE_GAP = 80;  // extra vertical padding between rows on top of the row's max sub-tree reach
+const SNAKE_MAX_W = 1500;       // approximate max row width before wrapping
+function layoutSnake(rootData: MindNode, depth: number, branchIndex: number): PlacedMap {
+  const placed: PlacedMap = new Map();
+  const rootSize = placeRoot(placed, rootData, depth, branchIndex, "timeline-snake");
+  const kids = rootData.collapsed ? [] : rootData.children;
+  if (!kids.length) return placed;
+
+  // Pre-layout every chain child's sub-tree, shifted so the chain node sits at (0,0).
+  // We need `reachBelow` (how far the sub-tree drops under the chain node) so the next row
+  // can be placed below it without overlap.
+  const subs = kids.map((child, i) => {
+    const bi = depth === 0 ? i : branchIndex;
+    const sub = layoutSubtree(child, child.layout ?? "tree-down", depth + 1, bi);
+    const cp = sub.get(child.id)!;
+    sub.forEach((p) => { p.x -= cp.x; p.y -= cp.y; });
+    const b = boundsOf(sub);
+    return {
+      sub,
+      cw: cp.width,
+      ch: cp.height,
+      reachBelow: Math.max(0, b.maxY - cp.height / 2),
+    };
+  });
+
+  // Walk the snake. `leadEdge` = signed x of the trailing edge of the last placed chain
+  // node (the side the next node will continue from). `rowReach` = max distance from this
+  // row's y to the bottom of any sub-tree in this row.
+  const chainPos: { x: number; y: number }[] = [{ x: 0, y: 0 }]; // index 0 = root
+  let dir: 1 | -1 = 1;
+  let leadEdge = rootSize.width / 2;
+  let curY = 0;
+  let rowReach = rootSize.height / 2;
+
+  for (let i = 0; i < kids.length; i++) {
+    const s = subs[i];
+    const candidate = leadEdge + dir * (SNAKE_CHAIN_GAP + s.cw / 2);
+    const farEdge = candidate + dir * (s.cw / 2);
+    const exceed = dir > 0 ? farEdge > SNAKE_MAX_W : farEdge < 0;
+
+    if (exceed) {
+      // Wrap to a new row. The new chain node sits directly below the previous one with
+      // its far-side edge aligned (= same screen x as leadEdge).
+      curY += rowReach + SNAKE_ROW_BASE_GAP + s.ch / 2;
+      const newCenter = leadEdge - dir * (s.cw / 2);
+      dir = (-dir) as 1 | -1;
+      chainPos.push({ x: newCenter, y: curY });
+      leadEdge = newCenter + dir * (s.cw / 2);
+      rowReach = s.ch / 2 + s.reachBelow;
+    } else {
+      chainPos.push({ x: candidate, y: curY });
+      leadEdge = farEdge;
+      rowReach = Math.max(rowReach, s.ch / 2 + s.reachBelow);
+    }
   }
+
+  // place each chain child's pre-laid-out sub-tree at its assigned chain position
+  kids.forEach((_, i) => {
+    const target = chainPos[i + 1];
+    subs[i].sub.forEach((p, k) => {
+      placed.set(k, { ...p, x: p.x + target.x, y: p.y + target.y });
+    });
+  });
+  return placed;
+}
+
+// ツリーテーブル: nested-grid table. Each node's cell spans the rows of its descendants and
+// stretches across any unused depth columns. `vertical = true` lays the table out with depth
+// growing rightward (root is the leftmost column); `false` rotates 90° (depth grows down).
+function layoutTable(rootData: MindNode, depth: number, branchIndex: number, vertical: boolean): PlacedMap {
+  const placed: PlacedMap = new Map();
+  const CELL_LONG = 180;  // depth-axis cell size
+  const CELL_SHORT = 56;  // row-axis cell size (per leaf)
+  const leaves = (n: MindNode): number => {
+    if (n.collapsed || !n.children.length) return 1;
+    return n.children.reduce((s, c) => s + leaves(c), 0);
+  };
+  const maxDepth = (n: MindNode): number => {
+    if (n.collapsed || !n.children.length) return 0;
+    return 1 + Math.max(...n.children.map(maxDepth));
+  };
+  const totalCols = maxDepth(rootData) + 1;
+
+  // Walk: column index = `col`, first leaf-row of this node = `row`.
+  const walk = (n: MindNode, col: number, row: number, bi: number) => {
+    const lcount = leaves(n);
+    // leaf nodes stretch across the unused depth columns
+    const spanCols = (n.collapsed || !n.children.length) ? totalCols - col : 1;
+    const longSize = spanCols * CELL_LONG;
+    const shortSize = lcount * CELL_SHORT;
+    const longCenter = col * CELL_LONG + longSize / 2;
+    const shortCenter = row * CELL_SHORT + shortSize / 2;
+    placed.set(n.id, {
+      node: n,
+      x: vertical ? longCenter : shortCenter,
+      y: vertical ? shortCenter : longCenter,
+      depth: depth + col,
+      width: vertical ? longSize : shortSize,
+      height: vertical ? shortSize : longSize,
+      branchIndex: col === 0 ? -1 : bi,
+      toggleAtBottom: false,
+    });
+    if (!n.collapsed) {
+      let cursor = row;
+      n.children.forEach((c, i) => {
+        const childBi = col === 0 ? i : bi;
+        walk(c, col + 1, cursor, childBi);
+        cursor += leaves(c);
+      });
+    }
+  };
+  walk(rootData, 0, 0, branchIndex);
+  // recenter so the table is centered around (0,0) like other layouts
+  const b = boundsOf(placed);
+  translate(placed, -(b.minX + b.maxX) / 2, -(b.minY + b.maxY) / 2);
   return placed;
 }
 
@@ -387,6 +571,30 @@ function connector(p: Placed, c: Placed, style: ConnStyle, sharp: boolean): stri
   let s = style;
   if (sharp && s === "curve") s = Math.abs(dx) >= Math.abs(dy) ? "elbow-h" : "elbow-v";
 
+  if (s === "bus-v") {
+    // 組織図: parent's bottom (or top, if dy<0) → horizontal bus midway → child's top (or bottom).
+    // Children always enter from their top/bottom edge — never from the side.
+    const down = dy >= 0;
+    const sy = p.y + (down ? p.height / 2 : -p.height / 2);
+    const ty = c.y + (down ? -c.height / 2 : c.height / 2);
+    const busY = (sy + ty) / 2;
+    const r = sharp ? 0 : Math.min(8, Math.abs(c.x - p.x) / 2, Math.abs(busY - sy) / 2, Math.abs(ty - busY) / 2);
+    if (r < 2 || Math.abs(c.x - p.x) < 1) {
+      // child directly below/above the parent → straight vertical line, no bus segment
+      return `M${p.x},${sy} L${p.x},${busY} L${c.x},${busY} L${c.x},${ty}`;
+    }
+    const dirX = c.x > p.x ? 1 : -1;
+    const dirY = down ? 1 : -1;
+    // rounded corners at the two bus joints so the bus looks like a tidy T
+    return (
+      `M${p.x},${sy} L${p.x},${busY - dirY * r}` +
+      ` Q${p.x},${busY} ${p.x + dirX * r},${busY}` +
+      ` L${c.x - dirX * r},${busY}` +
+      ` Q${c.x},${busY} ${c.x},${busY + dirY * r}` +
+      ` L${c.x},${ty}`
+    );
+  }
+
   if (s === "elbow-v") {
     // exit parent's bottom/top, vertical run, corner, horizontal into child's side
     const down = dy >= 0;
@@ -413,20 +621,15 @@ function connector(p: Placed, c: Placed, style: ConnStyle, sharp: boolean): stri
     return `M${sx},${p.y} L${c.x - dirX * r},${p.y} Q${c.x},${p.y} ${c.x},${p.y + dirY * r} L${c.x},${tyTo}`;
   }
 
-  // curve
-  const horizontal = Math.abs(dx) >= Math.abs(dy);
-  if (horizontal) {
-    const right = dx >= 0;
-    const sx = p.x + (right ? p.width / 2 : -p.width / 2);
-    const tx = c.x + (right ? -c.width / 2 : c.width / 2);
-    const mx = (sx + tx) / 2;
-    return `M${sx},${p.y} C${mx},${p.y} ${mx},${c.y} ${tx},${c.y}`;
-  }
-  const down = dy >= 0;
-  const sy = p.y + (down ? p.height / 2 : -p.height / 2);
-  const ty = c.y + (down ? -c.height / 2 : c.height / 2);
-  const my = (sy + ty) / 2;
-  return `M${p.x},${sy} C${p.x},${my} ${c.x},${my} ${c.x},${ty}`;
+  // curve (mind map): always exit from the parent's left/right edge, regardless of where
+  // the child sits vertically. The old auto-detect (|dx| vs |dy|) made connectors leak out
+  // of the parent's top/bottom whenever there were enough siblings to push a child far
+  // above/below the parent — visible as a sibling that "starts from the wrong edge".
+  const right = dx >= 0;
+  const sx = p.x + (right ? p.width / 2 : -p.width / 2);
+  const tx = c.x + (right ? -c.width / 2 : c.width / 2);
+  const mx = (sx + tx) / 2;
+  return `M${sx},${p.y} C${mx},${p.y} ${mx},${c.y} ${tx},${c.y}`;
 }
 
 // Apply manual drag offsets: shift each offset node's whole subtree. Parent-before-child order
@@ -450,6 +653,86 @@ function applyOffsets(node: MindNode, placed: PlacedMap) {
 // `effType` is the parent's effective layout (used to pick curved vs elbow connectors).
 function buildEdges(node: MindNode, effType: LayoutType, placed: PlacedMap, edges: LaidOutEdge[], sharp: boolean) {
   if (node.collapsed) return;
+  // Tables share cell edges — no separate connectors. (Sub-tables of the same type also skip.)
+  if (effType === "table-v" || effType === "table-h") {
+    // recurse only so per-node layout overrides under the table still work
+    for (const child of node.children) buildEdges(child, child.layout ?? effType, placed, edges, sharp);
+    return;
+  }
+  // 時系列(snake): the visual line is a sibling CHAIN (root → c1 → c2 → ...) — not a fan.
+  // Same-row edges → straight line; row-wrap edges → U-curve bulging out the row's far edge.
+  if (effType === "timeline-snake") {
+    const chain = [node, ...node.children];
+    for (let i = 0; i + 1 < chain.length; i++) {
+      const a = placed.get(chain[i].id);
+      const b = placed.get(chain[i + 1].id);
+      if (!a || !b) continue;
+      const sameRow = Math.abs(a.y - b.y) < 4;
+      let path: string;
+      if (sameRow) {
+        const right = b.x >= a.x;
+        const sx = a.x + (right ? a.width / 2 : -a.width / 2);
+        const tx = b.x + (right ? -b.width / 2 : b.width / 2);
+        path = `M${sx},${a.y} L${tx},${b.y}`;
+      } else {
+        // wrap: detect which side the row hit. After a same-row segment going right, the
+        // wrap happens at the right edge; going left → left edge. For the very first edge
+        // (root → c1) with different y (unusual), fall back to looking at b.
+        let side: "right" | "left" = "right";
+        if (i > 0) {
+          const prev = placed.get(chain[i - 1].id);
+          if (prev) side = a.x >= prev.x ? "right" : "left";
+        } else {
+          side = b.x >= a.x ? "right" : "left";
+        }
+        const BULGE = 80;
+        if (side === "right") {
+          const sx = a.x + a.width / 2;
+          const tx = b.x + b.width / 2;
+          const cx = Math.max(sx, tx) + BULGE;
+          path = `M${sx},${a.y} C${cx},${a.y} ${cx},${b.y} ${tx},${b.y}`;
+        } else {
+          const sx = a.x - a.width / 2;
+          const tx = b.x - b.width / 2;
+          const cx = Math.min(sx, tx) - BULGE;
+          path = `M${sx},${a.y} C${cx},${a.y} ${cx},${b.y} ${tx},${b.y}`;
+        }
+      }
+      edges.push({ id: `${chain[i].id}-${chain[i + 1].id}`, branchIndex: b.branchIndex, path, color: chain[i + 1].style?.lineColor });
+    }
+    // recurse on each chain child's own subtree (default: tree-down outline)
+    for (const child of node.children) buildEdges(child, child.layout ?? "tree-down", placed, edges, sharp);
+    return;
+  }
+  // タイムライン (right/left/down/up): same chain idea as snake but a single row/column with
+  // straight segments between adjacent chain nodes. Sub-trees branch perpendicular.
+  if (effType === "timeline" || effType === "timeline-left" || effType === "timeline-down" || effType === "timeline-up") {
+    const horizontal = effType === "timeline" || effType === "timeline-left";
+    const chain = [node, ...node.children];
+    for (let i = 0; i + 1 < chain.length; i++) {
+      const a = placed.get(chain[i].id);
+      const b = placed.get(chain[i + 1].id);
+      if (!a || !b) continue;
+      let path: string;
+      if (horizontal) {
+        const right = b.x >= a.x;
+        const sx = a.x + (right ? a.width / 2 : -a.width / 2);
+        const tx = b.x + (right ? -b.width / 2 : b.width / 2);
+        path = `M${sx},${a.y} L${tx},${b.y}`;
+      } else {
+        const down = b.y >= a.y;
+        const sy = a.y + (down ? a.height / 2 : -a.height / 2);
+        const ty = b.y + (down ? -b.height / 2 : b.height / 2);
+        path = `M${a.x},${sy} L${b.x},${ty}`;
+      }
+      edges.push({ id: `${chain[i].id}-${chain[i + 1].id}`, branchIndex: b.branchIndex, path, color: chain[i + 1].style?.lineColor });
+    }
+    // recurse on each chain child's own subtree using its sub-layout (tree-down for horizontal
+    // chain, tree-right for vertical chain — matching the perpendicular branching)
+    const subDefault: LayoutType = horizontal ? "tree-down" : "tree-right";
+    for (const child of node.children) buildEdges(child, child.layout ?? subDefault, placed, edges, sharp);
+    return;
+  }
   const style = connStyleOf(effType);
   const p = placed.get(node.id);
   for (const child of node.children) {

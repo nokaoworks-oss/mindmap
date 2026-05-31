@@ -64,6 +64,38 @@ function radiusFor(shape: string, h: number): number {
   return 8;
 }
 
+// 吹き出し: rounded rect body + triangular tail pointing from the nearest box edge to (tipX,tipY).
+// The tail base is centered on the perpendicular foot of the tip on whichever edge is nearest.
+function calloutShape(x: number, y: number, w: number, h: number, tipX: number, tipY: number) {
+  const r = 10;
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  const dx = tipX - cx;
+  const dy = tipY - cy;
+  // pick the nearest edge (top/bottom/left/right) of the body to attach the tail base
+  const ax = Math.abs(dx) / (w / 2);
+  const ay = Math.abs(dy) / (h / 2);
+  const horizontal = ax >= ay;
+  const baseW = 14;
+  let b1x: number, b1y: number, b2x: number, b2y: number;
+  if (horizontal) {
+    const ex = dx > 0 ? x + w : x;
+    const ey = Math.max(y + r + 4, Math.min(y + h - r - 4, cy + dy * 0.4));
+    b1x = ex; b1y = ey - baseW / 2;
+    b2x = ex; b2y = ey + baseW / 2;
+  } else {
+    const ey = dy > 0 ? y + h : y;
+    const ex = Math.max(x + r + 4, Math.min(x + w - r - 4, cx + dx * 0.4));
+    b1x = ex - baseW / 2; b1y = ey;
+    b2x = ex + baseW / 2; b2y = ey;
+  }
+  // body outline (clockwise from top-left)
+  const body = `M${x + r},${y} L${x + w - r},${y} Q${x + w},${y} ${x + w},${y + r} L${x + w},${y + h - r} Q${x + w},${y + h} ${x + w - r},${y + h} L${x + r},${y + h} Q${x},${y + h} ${x},${y + h - r} L${x},${y + r} Q${x},${y} ${x + r},${y} Z`;
+  // tail (filled triangle, drawn separately so the body's rounded corners stay clean)
+  const tail = `M${b1x},${b1y} L${tipX},${tipY} L${b2x},${b2y} Z`;
+  return { body, tail };
+}
+
 
 export default function MindMapCanvas() {
   const doc = useMapStore((s) => s.doc);
@@ -71,6 +103,10 @@ export default function MindMapCanvas() {
   const boundarySelectedId = useMapStore((s) => s.boundarySelectedId);
   const relationSelectedId = useMapStore((s) => s.relationSelectedId);
   const summarySelectedId = useMapStore((s) => s.summarySelectedId);
+  const calloutSelectedId = useMapStore((s) => s.calloutSelectedId);
+  const selectCallout = useMapStore((s) => s.selectCallout);
+  const setCalloutTransient = useMapStore((s) => s.setCalloutTransient);
+  const updateCallout = useMapStore((s) => s.updateCallout);
   const linkingFrom = useMapStore((s) => s.linkingFrom);
   const selectRelation = useMapStore((s) => s.selectRelation);
   const selectSummary = useMapStore((s) => s.selectSummary);
@@ -101,6 +137,7 @@ export default function MindMapCanvas() {
   useEffect(() => setMounted(true), []);
 
   const theme = getTheme(doc.theme);
+  const fontFamily = doc.fontFamily ?? theme.fontFamily;
   const { nodes, edges, bounds } = useMemo(() => layoutMindMap(doc), [doc]);
   const boundaryRects = useMemo(() => computeBoundaryRects(nodes, doc.boundaries), [nodes, doc.boundaries]);
   const relationPaths = useMemo(() => computeRelationPaths(nodes, doc.relations), [nodes, doc.relations]);
@@ -133,8 +170,11 @@ export default function MindMapCanvas() {
     | { id: string; kind: "from" | "to"; cx: number; cy: number; w: number; h: number; active: boolean }
     | null
   >(null);
-  // inline editing of a summary / relation label
-  const [labelEdit, setLabelEdit] = useState<{ kind: "summary" | "relation"; id: string; x: number; y: number; value: string } | null>(null);
+  // dragging a callout body / corner / tail tip
+  type CalloutDragKind = "move" | "tip" | "nw" | "ne" | "sw" | "se";
+  const calloutDrag = useRef<{ id: string; kind: CalloutDragKind; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; otipX: number; otipY: number; active: boolean } | null>(null);
+  // inline editing of a summary / relation / callout label
+  const [labelEdit, setLabelEdit] = useState<{ kind: "summary" | "relation" | "callout"; id: string; x: number; y: number; value: string } | null>(null);
   // when true, the editing textarea's blur should NOT close edit mode (we're hopping to a new node)
   const skipBlur = useRef(false);
 
@@ -250,6 +290,34 @@ export default function MindMapCanvas() {
   // global pointer move/up so drags keep working outside elements
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
+      if (calloutDrag.current) {
+        const cd = calloutDrag.current;
+        if (!cd.active) {
+          cd.active = true;
+          beginInteraction();
+        }
+        const scale = vpRef.current.scale;
+        const dx = (e.clientX - cd.sx) / scale;
+        const dy = (e.clientY - cd.sy) / scale;
+        if (cd.kind === "move") {
+          // move body and tail together so the relative tail direction is preserved
+          setCalloutTransient(cd.id, { x: cd.ox + dx, y: cd.oy + dy, tipX: cd.otipX + dx, tipY: cd.otipY + dy });
+        } else if (cd.kind === "tip") {
+          setCalloutTransient(cd.id, { tipX: cd.otipX + dx, tipY: cd.otipY + dy });
+        } else {
+          // corner resize — keep the opposite corner fixed
+          const MIN = 40;
+          let nx = cd.ox, ny = cd.oy, nw = cd.ow, nh = cd.oh;
+          if (cd.kind === "nw") { nx = cd.ox + dx; ny = cd.oy + dy; nw = cd.ow - dx; nh = cd.oh - dy; }
+          else if (cd.kind === "ne") { ny = cd.oy + dy; nw = cd.ow + dx; nh = cd.oh - dy; }
+          else if (cd.kind === "sw") { nx = cd.ox + dx; nw = cd.ow - dx; nh = cd.oh + dy; }
+          else if (cd.kind === "se") { nw = cd.ow + dx; nh = cd.oh + dy; }
+          if (nw < MIN) { nx = cd.kind === "nw" || cd.kind === "sw" ? cd.ox + cd.ow - MIN : nx; nw = MIN; }
+          if (nh < MIN) { ny = cd.kind === "nw" || cd.kind === "ne" ? cd.oy + cd.oh - MIN : ny; nh = MIN; }
+          setCalloutTransient(cd.id, { x: nx, y: ny, w: nw, h: nh });
+        }
+        return;
+      }
       if (relDrag.current) {
         const rd = relDrag.current;
         if (!rd.active) {
@@ -298,6 +366,13 @@ export default function MindMapCanvas() {
       }
     };
     const onUp = () => {
+      if (calloutDrag.current) {
+        const cd = calloutDrag.current;
+        calloutDrag.current = null;
+        // no drag movement → treat as click (selection already happened on pointerdown)
+        if (!cd.active) return;
+        return;
+      }
       if (relDrag.current) {
         relDrag.current = null;
         return;
@@ -340,10 +415,10 @@ export default function MindMapCanvas() {
             .filter((n) => n.x >= x0 && n.x <= x1 && n.y >= y0 && n.y <= y1)
             .map((n) => n.id);
           if (ids.length) setSelection(ids);
-          else {
-            select(null);
-            selectBoundary(null);
-          }
+          else select(null); // also clears boundary/relation/summary/callout (see store)
+        } else {
+          // plain click on empty canvas: unfocus everything
+          select(null);
         }
       }
     };
@@ -393,6 +468,11 @@ export default function MindMapCanvas() {
         if (st.summarySelectedId) {
           e.preventDefault();
           st.removeSummary(st.summarySelectedId);
+          return;
+        }
+        if (st.calloutSelectedId) {
+          e.preventDefault();
+          st.removeCallout(st.calloutSelectedId);
           return;
         }
         if (st.selectedIds.length) {
@@ -578,7 +658,7 @@ export default function MindMapCanvas() {
                   strokeDasharray="6 4"
                 />
                 {b.label ? (
-                  <text x={b.x + 10} y={b.y + 14} fontSize={13} fontWeight={600} fill={b.color} fontFamily={theme.fontFamily}>
+                  <text x={b.x + 10} y={b.y + 14} fontSize={13} fontWeight={600} fill={b.color} fontFamily={fontFamily}>
                     {b.label}
                   </text>
                 ) : null}
@@ -651,7 +731,7 @@ export default function MindMapCanvas() {
                     y={textCenterY}
                     textAnchor="middle"
                     dominantBaseline="central"
-                    fontFamily={theme.fontFamily}
+                    fontFamily={fontFamily}
                     fontSize={st.fontSize}
                     fontWeight={st.fontWeight}
                     fill={st.color}
@@ -711,7 +791,7 @@ export default function MindMapCanvas() {
                 />
                 {/* label shown only when set (default has no text); double-click brace/label to edit */}
                 {b.label && labelEdit?.id !== b.id && (
-                  <text x={b.labelX} y={b.labelY} dominantBaseline="central" fontSize={14} fontWeight={600} fill={b.color} fontFamily={theme.fontFamily}
+                  <text x={b.labelX} y={b.labelY} dominantBaseline="central" fontSize={14} fontWeight={600} fill={b.color} fontFamily={fontFamily}
                     style={{ cursor: "text" }}
                     onDoubleClick={(e) => { e.stopPropagation(); setLabelEdit({ kind: "summary", id: b.id, x: b.labelX, y: b.labelY, value: b.label }); }}>
                     {b.label}
@@ -772,11 +852,74 @@ export default function MindMapCanvas() {
                 )}
                 {/* label: shown only when set (default has no text); double-click to edit */}
                 {r.label && labelEdit?.id !== r.id && (
-                  <text x={r.labelX} y={r.labelY} textAnchor="middle" dominantBaseline="central" fontSize={12} fill={r.color} fontFamily={theme.fontFamily}
+                  <text x={r.labelX} y={r.labelY} textAnchor="middle" dominantBaseline="central" fontSize={12} fill={r.color} fontFamily={fontFamily}
                     style={{ cursor: "text" }}
                     onDoubleClick={(e) => { e.stopPropagation(); setLabelEdit({ kind: "relation", id: r.id, x: r.labelX, y: r.labelY, value: r.label }); }}>
                     {r.label}
                   </text>
+                )}
+              </g>
+            );
+          })}
+
+          {/* 吹き出し: PowerPoint-style free annotation. Drag body to move, corners to resize,
+              tip handle to redirect the tail. Lives outside the node tree entirely. */}
+          {(doc.callouts ?? []).map((c) => {
+            const sel = c.id === calloutSelectedId;
+            const shape = calloutShape(c.x, c.y, c.w, c.h, c.tipX, c.tipY);
+            const fill = c.background ?? "#fef9c3";
+            const stroke = c.color ?? "#a16207";
+            const fs = c.fontSize ?? 14;
+            const startDrag = (e: React.PointerEvent, kind: CalloutDragKind) => {
+              e.stopPropagation();
+              calloutDrag.current = {
+                id: c.id, kind, sx: e.clientX, sy: e.clientY,
+                ox: c.x, oy: c.y, ow: c.w, oh: c.h, otipX: c.tipX, otipY: c.tipY,
+                active: false,
+              };
+            };
+            return (
+              <g key={c.id} onPointerDown={(e) => { e.stopPropagation(); selectCallout(c.id); }}>
+                <path d={shape.tail} fill={fill} stroke={stroke} strokeWidth={1.5} />
+                <path
+                  d={shape.body}
+                  fill={fill}
+                  stroke={sel ? "#3b82f6" : stroke}
+                  strokeWidth={sel ? 2.5 : 1.5}
+                  style={{ cursor: "move" }}
+                  onPointerDown={(e) => { selectCallout(c.id); startDrag(e, "move"); }}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    setLabelEdit({ kind: "callout", id: c.id, x: c.x + c.w / 2, y: c.y + c.h / 2, value: c.text });
+                  }}
+                />
+                {labelEdit?.id !== c.id && (
+                  <text
+                    x={c.x + c.w / 2}
+                    y={c.y + c.h / 2}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize={fs}
+                    fill={c.color ?? "#1f2937"}
+                    fontFamily={fontFamily}
+                    style={{ pointerEvents: "none", userSelect: "none" }}
+                  >
+                    {c.text || "吹き出し"}
+                  </text>
+                )}
+                {sel && (
+                  <>
+                    {/* 4 corner resize handles */}
+                    {([["nw", c.x, c.y], ["ne", c.x + c.w, c.y], ["sw", c.x, c.y + c.h], ["se", c.x + c.w, c.y + c.h]] as const).map(([k, hx, hy]) => (
+                      <rect key={k} x={hx - 4} y={hy - 4} width={8} height={8} fill="#ffffff" stroke="#3b82f6" strokeWidth={1.5}
+                        style={{ cursor: k === "nw" || k === "se" ? "nwse-resize" : "nesw-resize" }}
+                        onPointerDown={(e) => startDrag(e, k)} />
+                    ))}
+                    {/* tail tip handle (吹き出し元を変更) */}
+                    <circle cx={c.tipX} cy={c.tipY} r={6} fill="#ffffff" stroke="#3b82f6" strokeWidth={2}
+                      style={{ cursor: "crosshair" }}
+                      onPointerDown={(e) => startDrag(e, "tip")} />
+                  </>
                 )}
               </g>
             );
@@ -811,7 +954,8 @@ export default function MindMapCanvas() {
           onChange={(e) => setLabelEdit({ ...labelEdit, value: e.target.value })}
           onBlur={() => {
             if (labelEdit.kind === "summary") updateSummary(labelEdit.id, { label: labelEdit.value });
-            else updateRelation(labelEdit.id, { label: labelEdit.value });
+            else if (labelEdit.kind === "relation") updateRelation(labelEdit.id, { label: labelEdit.value });
+            else updateCallout(labelEdit.id, { text: labelEdit.value });
             setLabelEdit(null);
           }}
           onKeyDown={(e) => {
@@ -865,7 +1009,7 @@ export default function MindMapCanvas() {
             height: editingNode.height * vp.scale,
             fontSize: resolvedStyle(editingNode, theme).fontSize * vp.scale,
             fontWeight: resolvedStyle(editingNode, theme).fontWeight,
-            fontFamily: theme.fontFamily,
+            fontFamily: fontFamily,
             // edit directly "inside" the node: match its fill + text color so nothing doubles
             background: resolvedStyle(editingNode, theme).background,
             color: resolvedStyle(editingNode, theme).color,

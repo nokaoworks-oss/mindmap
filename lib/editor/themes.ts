@@ -7,6 +7,18 @@ export const THEMES: MindTheme[] = [
     canvasBackground: "#f7f8fa",
     rootStyle: { background: "#2563eb", color: "#ffffff", fontSize: 18, fontWeight: 700, shape: "rounded" },
     nodeStyle: { background: "#ffffff", color: "#1f2937", border: "#d1d5db", fontSize: 15, shape: "rounded" },
+    // default: every branch uses the same neutral border so the map looks unified.
+    // Users can still recolor individual nodes from the StylePanel.
+    branchColors: ["#9ca3af", "#9ca3af", "#9ca3af", "#9ca3af", "#9ca3af", "#9ca3af"],
+    linkColor: "#9ca3af",
+    fontFamily: "var(--font-geist-sans), system-ui, sans-serif",
+  },
+  {
+    id: "colorful",
+    name: "Colorful",
+    canvasBackground: "#f7f8fa",
+    rootStyle: { background: "#2563eb", color: "#ffffff", fontSize: 18, fontWeight: 700, shape: "rounded" },
+    nodeStyle: { background: "#ffffff", color: "#1f2937", border: "#d1d5db", fontSize: 15, shape: "rounded" },
     branchColors: ["#2563eb", "#16a34a", "#ea580c", "#9333ea", "#dc2626", "#0891b2"],
     linkColor: "#9ca3af",
     fontFamily: "var(--font-geist-sans), system-ui, sans-serif",

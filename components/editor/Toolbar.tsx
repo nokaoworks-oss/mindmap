@@ -44,6 +44,9 @@ export default function Toolbar() {
   const addBoundary = useMapStore((s) => s.addBoundary);
   const addSummary = useMapStore((s) => s.addSummary);
   const addFloating = useMapStore((s) => s.addFloating);
+  const addCallout = useMapStore((s) => s.addCallout);
+  const fontFamily = useMapStore((s) => s.doc.fontFamily ?? "");
+  const setFontFamily = useMapStore((s) => s.setFontFamily);
   const startLinking = useMapStore((s) => s.startLinking);
   const cancelLinking = useMapStore((s) => s.cancelLinking);
   const linking = useMapStore((s) => s.linkingFrom !== null);
@@ -131,6 +134,12 @@ export default function Toolbar() {
         </svg>
       </ToolButton>
 
+      <ToolButton label="吹き出し" title="吹き出しの注釈オブジェクトを追加" onClick={addCallout}>
+        <svg {...I}>
+          <path d="M4 5h16v10H10l-4 4v-4H4z" />
+        </svg>
+      </ToolButton>
+
       <ToolButton label="枠で囲む" disabled={!selectedIds.length} onClick={() => addBoundary(selectedIds)} title="選択したノードを枠線で囲む">
         <svg {...I}>
           <rect x="3" y="5" width="18" height="14" rx="2" strokeDasharray="3 2" />
@@ -177,7 +186,23 @@ export default function Toolbar() {
           else setNodeLayout(layoutTargetId, v);
         }}
       />
-      <label className="ml-1 flex items-center gap-1 text-sm text-gray-600">
+      <label className="ml-1 flex flex-col items-center gap-0.5 text-[11px] text-gray-600">
+        フォント
+        <select
+          value={fontFamily}
+          onChange={(e) => setFontFamily(e.target.value || undefined)}
+          className="rounded border border-gray-200 bg-white px-2 py-1 text-sm"
+          title="マップ全体のフォント"
+        >
+          <option value="">（テーマ既定）</option>
+          <option value='-apple-system, "Segoe UI", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif'>ゴシック</option>
+          <option value='"Hiragino Mincho ProN", "Yu Mincho", "MS Mincho", serif'>明朝</option>
+          <option value='"Hiragino Maru Gothic ProN", "Meiryo", sans-serif'>丸ゴシック</option>
+          <option value='ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace'>等幅</option>
+          <option value='Georgia, "Times New Roman", serif'>Serif (欧文)</option>
+        </select>
+      </label>
+      <label className="ml-1 flex flex-col items-center gap-0.5 text-[11px] text-gray-600">
         テーマ
         <select
           value={themeId}
@@ -185,7 +210,7 @@ export default function Toolbar() {
             const t = THEMES.find((th) => th.id === e.target.value);
             if (t) setTheme(t);
           }}
-          className="rounded border border-gray-200 bg-white px-2 py-1.5 text-sm"
+          className="rounded border border-gray-200 bg-white px-2 py-1 text-sm"
         >
           {THEMES.map((t) => (
             <option key={t.id} value={t.id}>
