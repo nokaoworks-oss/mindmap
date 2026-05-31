@@ -25,9 +25,13 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} h-screen overflow-hidden antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      {/* Lock html + body to exactly the viewport (h-screen = 100vh) with overflow-hidden
+          on both so nothing can push the body taller and create a white strip at the
+          bottom or sides. `h-full` could resolve unreliably depending on browser when
+          the html element doesn't have a fully cascaded height. */}
+      <body className="h-screen overflow-hidden">{children}</body>
     </html>
   );
 }

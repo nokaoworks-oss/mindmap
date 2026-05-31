@@ -80,10 +80,14 @@ export default function EditorShell() {
   }, []);
 
   return (
-    <div className="flex h-screen flex-col">
-      <Toolbar />
-      <div className="flex flex-1 overflow-hidden">
-        <div className="flex-1">
+    // Outer column locked to viewport height. min-h-0 on the inner flex row prevents the
+    // flex children from collapsing or overflowing (Safari/Firefox quirk).
+    <div className="flex h-screen w-screen flex-col overflow-hidden">
+      <div className="shrink-0">
+        <Toolbar />
+      </div>
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="min-w-0 flex-1 overflow-hidden">
           <MindMapCanvas />
         </div>
         <StylePanel />

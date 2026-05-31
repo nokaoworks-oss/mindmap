@@ -447,6 +447,17 @@ export default function MindMapCanvas() {
         redo();
         return;
       }
+      // Ctrl+A: select every node across the main tree and floating roots (so the user can
+      // bulk-delete with one keystroke).
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "a") {
+        if (typing) return; // let inputs/textarea select their own text
+        e.preventDefault();
+        const ids: string[] = [];
+        const walk = (n: MindNode) => { ids.push(n.id); n.children.forEach(walk); };
+        for (const root of docRoots(useMapStore.getState().doc)) walk(root);
+        useMapStore.getState().setSelection(ids);
+        return;
+      }
       if (typing) return;
       const st = useMapStore.getState();
       if (e.key === "Escape" && st.linkingFrom !== null) {
@@ -687,11 +698,20 @@ export default function MindMapCanvas() {
             const linkStroke = isMergeTarget ? "#22c55e" : isLinkSource ? "#16a34a" : selected ? "#3b82f6" : st.border;
             const mc = measureNode(n.node);
             const lines = mc.lines;
-            const gap = mc.imgW && mc.hasText ? 6 : 0;
-            const contentH = mc.imgH + gap + (mc.hasText ? lines.length * mc.lineH : 0);
+            // Scale the displayed image down if the node's final width/height (which the
+            // layout may have overridden — e.g. table cells) is smaller than the image's
+            // natural display size. Without this the image overflows the node box.
+            const textH = mc.hasText ? lines.length * mc.lineH : 0;
+            const maxImgW = Math.max(0, n.width - 32);    // inner width minus left/right padding
+            const maxImgH = Math.max(0, n.height - 18 - textH); // inner height minus padding & text
+            const imgRatio = mc.imgW > 0 ? Math.min(1, maxImgW / mc.imgW, maxImgH / mc.imgH) : 1;
+            const displayImgW = mc.imgW * imgRatio;
+            const displayImgH = mc.imgH * imgRatio;
+            const gap = displayImgW && mc.hasText ? 6 : 0;
+            const contentH = displayImgH + gap + textH;
             const contentTop = n.y - contentH / 2;
-            const imgX = n.x - mc.imgW / 2;
-            const textCenterY = contentTop + mc.imgH + gap + (mc.hasText ? (lines.length * mc.lineH) / 2 : 0);
+            const imgX = n.x - displayImgW / 2;
+            const textCenterY = contentTop + displayImgH + gap + (mc.hasText ? textH / 2 : 0);
             return (
               <g key={n.id} onPointerDown={(e) => onNodePointerDown(e, n)} onDoubleClick={(e) => { e.stopPropagation(); startEditing(n.id); }} style={{ cursor: linkingFrom !== null ? "crosshair" : "grab" }}>
                 {/* selection box: thin light-blue frame around the selected node */}
@@ -721,8 +741,8 @@ export default function MindMapCanvas() {
                     strokeWidth={selected || isLinkSource || isMergeTarget ? 2.5 : 1.5}
                   />
                 )}
-                {mc.imgW > 0 && (
-                  <image href={n.node.image!.src} x={imgX} y={contentTop} width={mc.imgW} height={mc.imgH} preserveAspectRatio="xMidYMid meet" />
+                {displayImgW > 1 && (
+                  <image href={n.node.image!.src} x={imgX} y={contentTop} width={displayImgW} height={displayImgH} preserveAspectRatio="xMidYMid meet" />
                 )}
                 {editingId !== n.id && mc.hasText && (
                   <text

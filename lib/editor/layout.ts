@@ -291,16 +291,20 @@ function layoutDirectional(
   // so wide/tall nodes don't extend back toward the parent and overlap the connector spine.
   const lead = (orient === "h" ? rootSize.width : rootSize.height) / 2 + levelGap;
 
-  childLayouts.forEach(({ sub, bounds, cs }, i) => {
+  childLayouts.forEach(({ sub, bounds }, i) => {
     const crossSize = crossExtents[i];
     const crossCenter = crossCursor + crossSize / 2;
     crossCursor += crossSize + slotGap;
     const boundsCenterCross = orient === "h" ? (bounds.minY + bounds.maxY) / 2 : (bounds.minX + bounds.maxX) / 2;
     if (orient === "h") {
-      const cx = sign > 0 ? lead + cs.width / 2 : -lead - cs.width / 2; // child left/right edge at `lead`
+      // Place the sub-tree's NEAR edge (in main-axis) at `lead` — not the child node's edge.
+      // If the child uses an inverted sub-layout (e.g. map-left below a map-right parent),
+      // its bounding box extends back toward the parent; using the child width here would
+      // let that backflow overlap siblings / the parent's connector.
+      const cx = sign > 0 ? lead - bounds.minX : -lead - bounds.maxX;
       translate(sub, cx, crossCenter - boundsCenterCross);
     } else {
-      const cy = sign > 0 ? lead + cs.height / 2 : -lead - cs.height / 2; // child top/bottom edge at `lead`
+      const cy = sign > 0 ? lead - bounds.minY : -lead - bounds.maxY;
       translate(sub, crossCenter - boundsCenterCross, cy);
     }
     sub.forEach((p, k) => placed.set(k, p));
@@ -484,8 +488,11 @@ function layoutSnake(rootData: MindNode, depth: number, branchIndex: number): Pl
 // growing rightward (root is the leftmost column); `false` rotates 90° (depth grows down).
 function layoutTable(rootData: MindNode, depth: number, branchIndex: number, vertical: boolean): PlacedMap {
   const placed: PlacedMap = new Map();
-  const CELL_LONG = 180;  // depth-axis cell size
-  const CELL_SHORT = 56;  // row-axis cell size (per leaf)
+  const CELL_LONG = 180;  // depth-axis cell size (each depth-step)
+  // row-axis cell size (per leaf). In 縦, this is each row's HEIGHT (56 is plenty for one line
+  // of text). In 横, this is each leaf-column's WIDTH (text needs more horizontal room or
+  // labels like "Central Topic" get clipped to an unreadable strip).
+  const CELL_SHORT = vertical ? 56 : 140;
   const leaves = (n: MindNode): number => {
     if (n.collapsed || !n.children.length) return 1;
     return n.children.reduce((s, c) => s + leaves(c), 0);
