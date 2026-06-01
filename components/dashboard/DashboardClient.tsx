@@ -10,6 +10,7 @@ interface MapRow {
   updated_at: string;
   thumbnail_url: string | null;
   tags: string[] | null;
+  public_token: string | null;
 }
 
 type SortKey = "updated_desc" | "updated_asc" | "created_desc" | "created_asc" | "title_asc" | "title_desc";
@@ -45,10 +46,14 @@ export default function DashboardClient({
   maps: initialMaps,
   planName,
   isPro,
+  userEmail,
+  displayName,
 }: {
   maps: MapRow[];
   planName: string;
   isPro: boolean;
+  userEmail: string;
+  displayName: string | null;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -185,6 +190,8 @@ export default function DashboardClient({
           <h1 className="text-2xl font-bold">マイマップ</h1>
           <p className="text-sm text-gray-500">
             プラン: <span className="font-medium">{planName}</span>
+            <span className="mx-2">·</span>
+            <span title={userEmail}>{displayName ?? userEmail}</span>
           </p>
         </div>
         <div className="flex gap-2">
@@ -200,6 +207,11 @@ export default function DashboardClient({
           <button onClick={createMap} disabled={busy} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">
             ＋ 新規マップ
           </button>
+          <form action="/api/auth/signout" method="POST">
+            <button type="submit" className="rounded-lg border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50" title="ログアウト">
+              ログアウト
+            </button>
+          </form>
         </div>
       </div>
 
@@ -261,12 +273,24 @@ export default function DashboardClient({
           {filteredSorted.map((m) => (
             <li key={m.id} className="group relative rounded-lg border border-gray-200 bg-white p-3 hover:shadow">
               <a href={`/editor?id=${m.id}`} className="block">
-                <div className="mb-3 flex h-28 items-center justify-center overflow-hidden rounded bg-gray-50">
+                <div className="relative mb-3 flex h-28 items-center justify-center overflow-hidden rounded bg-gray-50">
                   {m.thumbnail_url ? (
                     // eslint-disable-next-line @next/next/no-img-element -- data: URI, no Next/Image optimization possible
                     <img src={m.thumbnail_url} alt="" className="max-h-full max-w-full" />
                   ) : (
                     <span className="text-xs text-gray-400">サムネイル未生成</span>
+                  )}
+                  {m.public_token && (
+                    <span
+                      className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-emerald-600/90 px-2 py-0.5 text-[10px] font-medium text-white"
+                      title="公開リンクが有効です"
+                    >
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M3 12h18M12 3a14 14 0 0 1 0 18" />
+                      </svg>
+                      公開中
+                    </span>
                   )}
                 </div>
               </a>

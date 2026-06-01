@@ -43,7 +43,11 @@ function ToolButton({
 
 const I = { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round" } as const;
 
-export default function Toolbar() {
+interface ToolbarProps {
+  presenceCount?: number;
+}
+
+export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
   const selectedIds = useMapStore((s) => s.selectedIds);
   const addBoundary = useMapStore((s) => s.addBoundary);
   const addSummary = useMapStore((s) => s.addSummary);
@@ -142,6 +146,15 @@ export default function Toolbar() {
         aria-label="タイトル"
       />
       <span className="text-xs text-gray-400">{dirty ? "未保存…" : "保存済み"}</span>
+      {presenceCount > 0 && (
+        <span
+          className="ml-2 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700"
+          title={`他に ${presenceCount} 人が編集中`}
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+          他 {presenceCount} 人
+        </span>
+      )}
 
       {sep}
 
