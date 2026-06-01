@@ -59,6 +59,7 @@ interface MapState {
   selectBoundary: (id: string | null) => void;
   startEditing: (id: string | null) => void;
   setText: (id: string, text: string) => void;
+  setTextTransient: (id: string, text: string) => void;
   addChild: (parentId: string) => void;
   addSibling: (id: string) => void;
   pasteLines: (id: string, lines: string[]) => void;
@@ -165,6 +166,16 @@ export const useMapStore = create<MapState>((set, get) => {
         if (f) f.node.text = text;
       }),
 
+    // 編集中のキー入力ごとに layout / ノードサイズを追従させたい時に使う。
+    // history を汚さないため Undo で1キーずつ戻されない。最終確定時に setText を1回呼ぶ。
+    setTextTransient: (id: string, text: string) => {
+      const next = clone(get().doc);
+      const f = findIn(next, id);
+      if (!f) return;
+      f.node.text = text;
+      set({ doc: next, dirty: true });
+    },
+
     addChild: (parentId) => {
       let newId = "";
       commit((d) => {
@@ -183,7 +194,16 @@ export const useMapStore = create<MapState>((set, get) => {
       let newId = "";
       commit((d) => {
         const f = findIn(d, id);
-        if (!f || !f.parent) return;
+        if (!f) return;
+        // root / floating root: 親がいないので兄弟は作れない → 子追加にフォールバック。
+        // 結果として Central Topic で Enter を押しても子ノードが追加される。
+        if (!f.parent) {
+          f.node.collapsed = false;
+          const child = createNode("");
+          newId = child.id;
+          f.node.children.push(child);
+          return child.id;
+        }
         const idx = f.parent.children.findIndex((c) => c.id === id);
         const sib = createNode("");
         newId = sib.id;

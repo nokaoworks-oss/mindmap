@@ -116,6 +116,7 @@ export default function MindMapCanvas() {
   const selectBoundary = useMapStore((s) => s.selectBoundary);
   const startEditing = useMapStore((s) => s.startEditing);
   const setText = useMapStore((s) => s.setText);
+  const setTextTransient = useMapStore((s) => s.setTextTransient);
   const addChild = useMapStore((s) => s.addChild);
   const addSibling = useMapStore((s) => s.addSibling);
   const deleteNode = useMapStore((s) => s.deleteNode);
@@ -177,6 +178,9 @@ export default function MindMapCanvas() {
   const [labelEdit, setLabelEdit] = useState<{ kind: "summary" | "relation" | "callout"; id: string; x: number; y: number; value: string } | null>(null);
   // when true, the editing textarea's blur should NOT close edit mode (we're hopping to a new node)
   const skipBlur = useRef(false);
+  // IME (日本語など) の変換確定前に setTextTransient を呼ぶと変換が壊れるので、
+  // compositionstart..compositionend の間は doc 同期をスキップする。
+  const imeComposing = useRef(false);
 
   // mirrored refs so the mount-only global listeners read fresh values
   const marqueeRectRef = useRef(marqueeRect);
@@ -993,10 +997,25 @@ export default function MindMapCanvas() {
       )}
 
       {editingNode ? (
+        // Uncontrolled textarea — browser owns the input value (IME / 日本語入力が
+        // 壊れないように `value` プロパティは設定しない)。各キーストロークで
+        // setTextTransient を呼んでストア側のテキストを更新する → layoutMindMap が
+        // 再計算され、editingNode.width / height がテキスト量に追従して拡大する
+        // → ここの style.width / height も追従し、ノードが視覚的に大きくなる。
+        // IME composition 中は setTextTransient をスキップ（変換確定後に1回だけ反映）。
         <textarea
           key={editingNode.id}
           autoFocus
           defaultValue={editingNode.node.text}
+          onCompositionStart={() => { imeComposing.current = true; }}
+          onCompositionEnd={(e) => {
+            imeComposing.current = false;
+            setTextTransient(editingNode.id, (e.currentTarget as HTMLTextAreaElement).value);
+          }}
+          onInput={(e) => {
+            if (imeComposing.current) return;
+            setTextTransient(editingNode.id, (e.currentTarget as HTMLTextAreaElement).value);
+          }}
           onBlur={(e) => {
             if (skipBlur.current) {
               skipBlur.current = false;
