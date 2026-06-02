@@ -11,7 +11,7 @@ export const THEMES: MindTheme[] = [
     // Users can still recolor individual nodes from the StylePanel.
     branchColors: ["#9ca3af", "#9ca3af", "#9ca3af", "#9ca3af", "#9ca3af", "#9ca3af"],
     linkColor: "#9ca3af",
-    fontFamily: "var(--font-geist-sans), system-ui, sans-serif",
+    fontFamily: '"Segoe UI", "Yu Gothic UI", Meiryo, system-ui, sans-serif',
     free: true,
   },
   {
@@ -22,7 +22,7 @@ export const THEMES: MindTheme[] = [
     nodeStyle: { background: "#ffffff", color: "#1f2937", border: "#d1d5db", fontSize: 15, shape: "rounded" },
     branchColors: ["#2563eb", "#16a34a", "#ea580c", "#9333ea", "#dc2626", "#0891b2"],
     linkColor: "#9ca3af",
-    fontFamily: "var(--font-geist-sans), system-ui, sans-serif",
+    fontFamily: '"Segoe UI", "Yu Gothic UI", Meiryo, system-ui, sans-serif',
   },
   {
     id: "forest",
@@ -32,7 +32,7 @@ export const THEMES: MindTheme[] = [
     nodeStyle: { background: "#ffffff", color: "#14532d", border: "#bbf7d0", fontSize: 15, shape: "rounded" },
     branchColors: ["#16a34a", "#65a30d", "#0d9488", "#ca8a04", "#15803d"],
     linkColor: "#86efac",
-    fontFamily: "var(--font-geist-sans), system-ui, sans-serif",
+    fontFamily: '"Segoe UI", "Yu Gothic UI", Meiryo, system-ui, sans-serif',
   },
   {
     id: "midnight",
@@ -42,7 +42,7 @@ export const THEMES: MindTheme[] = [
     nodeStyle: { background: "#1e293b", color: "#e2e8f0", border: "#334155", fontSize: 15, shape: "rounded" },
     branchColors: ["#818cf8", "#22d3ee", "#f472b6", "#a3e635", "#fbbf24"],
     linkColor: "#475569",
-    fontFamily: "var(--font-geist-sans), system-ui, sans-serif",
+    fontFamily: '"Segoe UI", "Yu Gothic UI", Meiryo, system-ui, sans-serif',
   },
   {
     id: "sunset",
@@ -52,7 +52,7 @@ export const THEMES: MindTheme[] = [
     nodeStyle: { background: "#ffffff", color: "#7c2d12", border: "#fed7aa", fontSize: 15, shape: "rounded" },
     branchColors: ["#ea580c", "#db2777", "#d97706", "#dc2626", "#9333ea"],
     linkColor: "#fdba74",
-    fontFamily: "var(--font-geist-sans), system-ui, sans-serif",
+    fontFamily: '"Segoe UI", "Yu Gothic UI", Meiryo, system-ui, sans-serif',
   },
   {
     id: "simple",
@@ -62,7 +62,7 @@ export const THEMES: MindTheme[] = [
     nodeStyle: { background: "#ffffff", color: "#374151", border: "#9ca3af", fontSize: 15, shape: "rounded" },
     branchColors: ["#9ca3af", "#9ca3af", "#9ca3af", "#9ca3af", "#9ca3af"],
     linkColor: "#9ca3af",
-    fontFamily: "var(--font-geist-sans), system-ui, sans-serif",
+    fontFamily: '"Segoe UI", "Yu Gothic UI", Meiryo, system-ui, sans-serif',
     free: true,
   },
   {
@@ -73,7 +73,7 @@ export const THEMES: MindTheme[] = [
     nodeStyle: { background: "#ffffff", color: "#1e293b", border: "#94a3b8", fontSize: 15, shape: "rect" },
     branchColors: ["#475569", "#475569", "#475569", "#475569", "#475569"],
     linkColor: "#64748b",
-    fontFamily: "var(--font-geist-sans), system-ui, sans-serif",
+    fontFamily: '"Segoe UI", "Yu Gothic UI", Meiryo, system-ui, sans-serif',
     sharp: true,
   },
 ];
