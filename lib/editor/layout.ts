@@ -33,8 +33,8 @@ const PADDING_X = 16;
 const PADDING_Y = 9;
 const MIN_WIDTH = 60;
 const MAX_WIDTH = 760;
-const H_LEVEL_GAP = 64;
-const V_LEVEL_GAP = 72;
+const H_LEVEL_GAP = 36;
+const V_LEVEL_GAP = 44;
 
 // Measure text width with a real canvas so CJK / mixed strings size correctly (the old
 // char-count heuristic underestimated wide glyphs, causing text to spill out of the node).
@@ -279,14 +279,16 @@ function layoutDirectional(
 
   const elbow = connStyleOf(type).startsWith("elbow");
   const levelGap = orient === "h" ? H_LEVEL_GAP : V_LEVEL_GAP;
-  const slotGap = orient === "h" ? (elbow ? 20 : 30) : 54;
+  const slotGap = orient === "h" ? (elbow ? 8 : 14) : 26;
   const crossExtents = childLayouts.map(({ bounds }) =>
     orient === "h" ? bounds.maxY - bounds.minY : bounds.maxX - bounds.minX
   );
   const totalCross = crossExtents.reduce((a, b) => a + b, 0) + slotGap * (childLayouts.length - 1);
-  // "start": stack children beginning at the parent's near edge (outline/tree style).
+  // "start": stack children so the block's leading edge aligns with the parent's FAR edge
+  // (top edge for horizontal, left edge for vertical) — Edrawmind outline/tree style, where a
+  // single child sits ~centered on the parent instead of drifting a full node-height below it.
   // "center": center the whole block on the parent (mindmap / org chart style).
-  let crossCursor = align === "start" ? (orient === "h" ? rootSize.height / 2 : rootSize.width / 2) : -totalCross / 2;
+  let crossCursor = align === "start" ? -(orient === "h" ? rootSize.height : rootSize.width) / 2 : -totalCross / 2;
   // Children are aligned by their LEADING EDGE (the edge facing the parent), not their centers,
   // so wide/tall nodes don't extend back toward the parent and overlap the connector spine.
   const lead = (orient === "h" ? rootSize.width : rootSize.height) / 2 + levelGap;
@@ -383,7 +385,7 @@ function layoutTimeline(rootData: MindNode, depth: number, branchIndex: number, 
   const kids = rootData.collapsed ? [] : rootData.children;
   if (!kids.length) return placed;
 
-  const CHAIN_GAP = 80;
+  const CHAIN_GAP = 36;
   // sub-tree default layout for each chain child's descendants
   const subDefault: LayoutType = orient === "h" ? "tree-down" : "tree-right";
 
@@ -395,16 +397,22 @@ function layoutTimeline(rootData: MindNode, depth: number, branchIndex: number, 
     const sub = layoutSubtree(child, child.layout ?? subDefault, depth + 1, bi);
     const childPlaced = sub.get(child.id);
     if (!childPlaced) return;
+    // Advance the chain cursor by the SUB-TREE's full bbox on the chain axis, not just the
+    // chain node's own width — otherwise neighboring sub-trees overlap when descendants are
+    // wider/taller than their chain node.
+    const b = boundsOf(sub);
     if (orient === "h") {
-      const targetX = cursor + dir * (CHAIN_GAP + childPlaced.width / 2);
-      // sit on the SAME horizontal line as the root (y=0). Sub-tree falls below.
+      const leadFromChild = childPlaced.x - b.minX;       // sub-tree extent on the leading side of the chain node
+      const trailFromChild = b.maxX - childPlaced.x;      // and on the trailing side
+      const targetX = dir > 0 ? cursor + CHAIN_GAP + leadFromChild : cursor - CHAIN_GAP - leadFromChild;
       translate(sub, targetX - childPlaced.x, 0 - childPlaced.y);
-      cursor = targetX + dir * (childPlaced.width / 2);
+      cursor = dir > 0 ? targetX + trailFromChild : targetX - trailFromChild;
     } else {
-      const targetY = cursor + dir * (CHAIN_GAP + childPlaced.height / 2);
-      // sit on the SAME vertical line as the root (x=0). Sub-tree extends right.
+      const leadFromChild = childPlaced.y - b.minY;
+      const trailFromChild = b.maxY - childPlaced.y;
+      const targetY = dir > 0 ? cursor + CHAIN_GAP + leadFromChild : cursor - CHAIN_GAP - leadFromChild;
       translate(sub, 0 - childPlaced.x, targetY - childPlaced.y);
-      cursor = targetY + dir * (childPlaced.height / 2);
+      cursor = dir > 0 ? targetY + trailFromChild : targetY - trailFromChild;
     }
     sub.forEach((v, k) => placed.set(k, v));
   });
@@ -416,8 +424,8 @@ function layoutTimeline(rootData: MindNode, depth: number, branchIndex: number, 
 // Each chain child's own sub-tree hangs BELOW it in outline (tree-down) style. Chain edges
 // are emitted as extras (sibling-to-sibling) by buildEdges since the data model has all
 // chain children as siblings under the root.
-const SNAKE_CHAIN_GAP = 70;     // horizontal gap between adjacent chain nodes
-const SNAKE_ROW_BASE_GAP = 80;  // extra vertical padding between rows on top of the row's max sub-tree reach
+const SNAKE_CHAIN_GAP = 32;     // horizontal gap between adjacent chain nodes
+const SNAKE_ROW_BASE_GAP = 36;  // extra vertical padding between rows on top of the row's max sub-tree reach
 const SNAKE_MAX_W = 1500;       // approximate max row width before wrapping
 function layoutSnake(rootData: MindNode, depth: number, branchIndex: number): PlacedMap {
   const placed: PlacedMap = new Map();
@@ -434,9 +442,12 @@ function layoutSnake(rootData: MindNode, depth: number, branchIndex: number): Pl
     const cp = sub.get(child.id)!;
     sub.forEach((p) => { p.x -= cp.x; p.y -= cp.y; });
     const b = boundsOf(sub);
+    // lx / rx = sub-tree horizontal extent on the LEFT / RIGHT side of the chain node
+    // (using bbox, not just the chain node width) — otherwise wider descendants overlap neighbors.
     return {
       sub,
-      cw: cp.width,
+      lx: -b.minX,
+      rx: b.maxX,
       ch: cp.height,
       reachBelow: Math.max(0, b.maxY - cp.height / 2),
     };
@@ -453,18 +464,21 @@ function layoutSnake(rootData: MindNode, depth: number, branchIndex: number): Pl
 
   for (let i = 0; i < kids.length; i++) {
     const s = subs[i];
-    const candidate = leadEdge + dir * (SNAKE_CHAIN_GAP + s.cw / 2);
-    const farEdge = candidate + dir * (s.cw / 2);
+    const leadReach = dir > 0 ? s.lx : s.rx;   // sub-tree extent facing the previous chain node
+    const trailReach = dir > 0 ? s.rx : s.lx;  // and on the opposite side (becomes next leadEdge)
+    const candidate = leadEdge + dir * (SNAKE_CHAIN_GAP + leadReach);
+    const farEdge = candidate + dir * trailReach;
     const exceed = dir > 0 ? farEdge > SNAKE_MAX_W : farEdge < 0;
 
     if (exceed) {
-      // Wrap to a new row. The new chain node sits directly below the previous one with
-      // its far-side edge aligned (= same screen x as leadEdge).
       curY += rowReach + SNAKE_ROW_BASE_GAP + s.ch / 2;
-      const newCenter = leadEdge - dir * (s.cw / 2);
-      dir = (-dir) as 1 | -1;
+      const newDir = (-dir) as 1 | -1;
+      const newTrail = newDir > 0 ? s.rx : s.lx;
+      const newLead = newDir > 0 ? s.lx : s.rx;
+      const newCenter = leadEdge - newDir * newTrail;
+      dir = newDir;
       chainPos.push({ x: newCenter, y: curY });
-      leadEdge = newCenter + dir * (s.cw / 2);
+      leadEdge = newCenter + newDir * newLead;
       rowReach = s.ch / 2 + s.reachBelow;
     } else {
       chainPos.push({ x: candidate, y: curY });

@@ -40,10 +40,10 @@ function BoundaryEditor({ id }: { id: string }) {
   const updateBoundary = useMapStore((s) => s.updateBoundary);
   const removeBoundary = useMapStore((s) => s.removeBoundary);
   const boundary = doc.boundaries?.find((b) => b.id === id);
-  if (!boundary) return <aside className="w-64 shrink-0 border-l border-gray-200 bg-white" />;
+  if (!boundary) return <aside className="w-64 shrink-0 border-l border-black/10" />;
 
   return (
-    <aside className="w-64 shrink-0 border-l border-gray-200 bg-white p-4">
+    <aside className="w-64 shrink-0 border-l border-black/10 p-4">
       <h3 className="mb-3 text-sm font-semibold text-gray-700">枠線 (Boundary)</h3>
       <label className="mb-1 block text-sm text-gray-600">ラベル</label>
       <input
@@ -75,9 +75,9 @@ function RelationEditor({ id }: { id: string }) {
   const updateRelation = useMapStore((s) => s.updateRelation);
   const removeRelation = useMapStore((s) => s.removeRelation);
   const rel = doc.relations?.find((r) => r.id === id);
-  if (!rel) return <aside className="w-64 shrink-0 border-l border-gray-200 bg-white" />;
+  if (!rel) return <aside className="w-64 shrink-0 border-l border-black/10" />;
   return (
-    <aside className="w-64 shrink-0 border-l border-gray-200 bg-white p-4">
+    <aside className="w-64 shrink-0 border-l border-black/10 p-4">
       <h3 className="mb-3 text-sm font-semibold text-gray-700">関連線</h3>
       <label className="mb-1 block text-sm text-gray-600">ラベル</label>
       <input
@@ -120,9 +120,9 @@ function SummaryEditor({ id }: { id: string }) {
   const updateSummary = useMapStore((s) => s.updateSummary);
   const removeSummary = useMapStore((s) => s.removeSummary);
   const s = doc.summaries?.find((x) => x.id === id);
-  if (!s) return <aside className="w-64 shrink-0 border-l border-gray-200 bg-white" />;
+  if (!s) return <aside className="w-64 shrink-0 border-l border-black/10" />;
   return (
-    <aside className="w-64 shrink-0 border-l border-gray-200 bg-white p-4">
+    <aside className="w-64 shrink-0 border-l border-black/10 p-4">
       <h3 className="mb-3 text-sm font-semibold text-gray-700">要約</h3>
       <label className="mb-1 block text-sm text-gray-600">ラベル</label>
       <input
@@ -149,10 +149,10 @@ function CalloutEditor({ id }: { id: string }) {
   const updateCallout = useMapStore((s) => s.updateCallout);
   const removeCallout = useMapStore((s) => s.removeCallout);
   const c = doc.callouts?.find((x) => x.id === id);
-  if (!c) return <aside className="w-64 shrink-0 border-l border-gray-200 bg-white" />;
+  if (!c) return <aside className="w-64 shrink-0 border-l border-black/10" />;
   const fs = c.fontSize ?? 14;
   return (
-    <aside className="w-64 shrink-0 border-l border-gray-200 bg-white p-4">
+    <aside className="w-64 shrink-0 border-l border-black/10 p-4">
       <h3 className="mb-3 text-sm font-semibold text-gray-700">吹き出し</h3>
       <label className="mb-1 block text-sm text-gray-600">テキスト</label>
       <textarea
@@ -219,7 +219,7 @@ export default function StylePanel() {
 
   if (!selectedIds.length) {
     return (
-      <aside className="w-64 shrink-0 border-l border-gray-200 bg-white p-4 text-sm text-gray-400">
+      <aside className="w-64 shrink-0 border-l border-black/10 p-4 text-sm text-gray-400">
         ノードを選択するとスタイルを編集できます。複数選択して「枠で囲む」も可能です。
       </aside>
     );
@@ -227,7 +227,7 @@ export default function StylePanel() {
 
   // display values come from the first selected node; edits apply to all selected.
   const node = findInDoc(doc, selectedIds[0]);
-  if (!node) return <aside className="w-64 shrink-0 border-l border-gray-200 bg-white" />;
+  if (!node) return <aside className="w-64 shrink-0 border-l border-black/10" />;
 
   const apply = (style: NodeStyle) => selectedIds.forEach((id) => setNodeStyle(id, style));
   const theme = getTheme(doc.theme);
@@ -243,7 +243,7 @@ export default function StylePanel() {
   const row = "flex items-center justify-between gap-2 py-1.5";
 
   return (
-    <aside className="w-64 shrink-0 overflow-y-auto border-l border-gray-200 bg-white p-4">
+    <aside className="w-64 shrink-0 overflow-y-auto border-l border-black/10 p-4">
       <h3 className="mb-3 text-sm font-semibold text-gray-700">
         スタイル{selectedIds.length > 1 ? ` (${selectedIds.length}件)` : ""}
       </h3>

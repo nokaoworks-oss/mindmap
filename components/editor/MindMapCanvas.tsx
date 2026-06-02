@@ -638,9 +638,8 @@ export default function MindMapCanvas() {
     <div
       ref={containerRef}
       className="relative h-full w-full cursor-default overflow-hidden select-none"
-      style={{ background: theme.canvasBackground }}
     >
-      <svg className="h-full w-full" id="mindmap-svg" onPointerDown={onBgPointerDown}>
+      <svg className="h-full w-full" id="mindmap-svg" style={{ overflow: "visible" }} onPointerDown={onBgPointerDown}>
         <defs>
           <marker id="rel-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0,0 L10,5 L0,10 z" fill="context-stroke" />

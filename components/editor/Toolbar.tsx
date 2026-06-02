@@ -137,7 +137,7 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
   const sep = <div className="mx-1 h-9 w-px shrink-0 bg-gray-200" />;
 
   return (
-    <div className="flex items-center gap-1 border-b border-gray-200 bg-white px-3 py-1.5">
+    <div className="flex items-center gap-1 border-b border-black/10 px-3 py-1.5">
       <span className="font-semibold text-gray-800">Mindmap</span>
       <input
         value={title}

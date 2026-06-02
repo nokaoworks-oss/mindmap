@@ -5,6 +5,7 @@ import Toolbar from "./Toolbar";
 import MindMapCanvas from "./MindMapCanvas";
 import StylePanel from "./StylePanel";
 import { useMapStore } from "@/lib/store/mapStore";
+import { getTheme } from "@/lib/editor/themes";
 import { generateThumbnailDataUri } from "@/lib/editor/thumbnail";
 import type { MindDoc } from "@/lib/editor/types";
 import { createClient } from "@/lib/supabase/client";
@@ -209,8 +210,12 @@ export default function EditorShell() {
     };
   }, [mapId]);
 
+  const theme = getTheme(useMapStore((s) => s.doc).theme);
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden">
+    <div
+      className="flex h-screen w-screen flex-col overflow-hidden"
+      style={{ background: theme.canvasBackground }}
+    >
       <div className="shrink-0">
         <Toolbar presenceCount={presence} />
       </div>
