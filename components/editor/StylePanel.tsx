@@ -196,6 +196,8 @@ export default function StylePanel() {
   const setNodeStyle = useMapStore((s) => s.setNodeStyle);
   const clearNodeStyle = useMapStore((s) => s.clearNodeStyle);
   const setIcon = useMapStore((s) => s.setIcon);
+  const prependIcon = useMapStore((s) => s.prependIcon);
+  const toggleCheckbox = useMapStore((s) => s.toggleCheckbox);
   const setNodeImage = useMapStore((s) => s.setNodeImage);
 
   const onPickImage = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -276,15 +278,27 @@ export default function StylePanel() {
       </div>
 
       <div className="mt-3">
-        <div className="mb-1 text-sm text-gray-600">アイコン</div>
+        <div className="mb-1 text-sm text-gray-600">チェックボックス</div>
+        <button
+          onClick={() => selectedIds.forEach((id) => toggleCheckbox(id))}
+          className={`flex w-full items-center justify-center gap-2 rounded border py-1.5 text-sm hover:bg-gray-50 ${
+            node.checkbox !== undefined ? "border-green-500 bg-green-50 text-green-700" : "border-gray-200 text-gray-700"
+          }`}
+        >
+          {node.checkbox !== undefined ? "☑ チェックボックスを外す" : "☐ チェックボックスを追加"}
+        </button>
+        <p className="mt-1 text-xs text-gray-400">ノード上の□をクリックでチェックの ON/OFF。</p>
+      </div>
+
+      <div className="mt-3">
+        <div className="mb-1 text-sm text-gray-600">アイコン（テキスト先頭に挿入）</div>
         <div className="flex flex-wrap gap-1">
           {ICONS.map((ic) => (
             <button
               key={ic}
-              onClick={() => selectedIds.forEach((id) => setIcon(id, node.icon === ic ? undefined : ic))}
-              className={`flex h-8 w-8 items-center justify-center rounded border text-lg hover:bg-gray-50 ${
-                node.icon === ic ? "border-blue-500 bg-blue-50" : "border-gray-200"
-              }`}
+              onClick={() => selectedIds.forEach((id) => prependIcon(id, ic))}
+              className="flex h-8 w-8 items-center justify-center rounded border border-gray-200 text-lg hover:bg-gray-50"
+              title="クリックでテキストの先頭にアイコンを挿入"
             >
               {ic}
             </button>

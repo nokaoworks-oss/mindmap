@@ -128,6 +128,7 @@ export default function MindMapCanvas() {
   const updateSummary = useMapStore((s) => s.updateSummary);
   const removeBoundary = useMapStore((s) => s.removeBoundary);
   const toggleCollapse = useMapStore((s) => s.toggleCollapse);
+  const toggleChecked = useMapStore((s) => s.toggleChecked);
   const undo = useMapStore((s) => s.undo);
   const redo = useMapStore((s) => s.redo);
 
@@ -747,10 +748,27 @@ export default function MindMapCanvas() {
                 {displayImgW > 1 && (
                   <image href={n.node.image!.src} x={imgX} y={contentTop} width={displayImgW} height={displayImgH} preserveAspectRatio="xMidYMid meet" />
                 )}
+                {/* interactive checkbox at the node's left — click to toggle checked/unchecked */}
+                {n.node.checkbox !== undefined && (() => {
+                  const cb = st.fontSize;                 // square side
+                  const cbX = x + 16;                     // node left + PADDING_X
+                  const cbY = n.y - cb / 2;
+                  const checked = n.node.checkbox === true;
+                  return (
+                    <g onPointerDown={(e) => { e.stopPropagation(); toggleChecked(n.id); }} style={{ cursor: "pointer" }}>
+                      <rect x={cbX} y={cbY} width={cb} height={cb} rx={3}
+                        fill={checked ? "#16a34a" : "#ffffff"} stroke={checked ? "#16a34a" : "#9ca3af"} strokeWidth={1.5} />
+                      {checked && (
+                        <path d={`M${cbX + cb * 0.24},${cbY + cb * 0.52} L${cbX + cb * 0.42},${cbY + cb * 0.70} L${cbX + cb * 0.76},${cbY + cb * 0.28}`}
+                          fill="none" stroke="#ffffff" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+                      )}
+                    </g>
+                  );
+                })()}
                 {editingId !== n.id && mc.hasText && (
                   <text
-                    key={`${n.x},${textCenterY},${st.fontSize},${n.node.icon ?? ""},${n.node.text}`}
-                    x={n.x}
+                    key={`${n.x},${textCenterY},${st.fontSize},${n.node.icon ?? ""},${mc.cbW},${n.node.text}`}
+                    x={n.x + mc.cbW / 2}
                     y={textCenterY}
                     textAnchor="middle"
                     dominantBaseline="central"
@@ -760,7 +778,7 @@ export default function MindMapCanvas() {
                     fill={st.color}
                   >
                     {lines.map((ln, i) => (
-                      <tspan key={i} x={n.x} dy={i === 0 ? -(lines.length - 1) * st.fontSize * 0.7 : st.fontSize * 1.4}>
+                      <tspan key={i} x={n.x + mc.cbW / 2} dy={i === 0 ? -(lines.length - 1) * st.fontSize * 0.7 : st.fontSize * 1.4}>
                         {(i === 0 && n.node.icon ? n.node.icon + " " : "") + (ln || " ")}
                       </tspan>
                     ))}
@@ -916,20 +934,29 @@ export default function MindMapCanvas() {
                     setLabelEdit({ kind: "callout", id: c.id, x: c.x + c.w / 2, y: c.y + c.h / 2, value: c.text });
                   }}
                 />
-                {labelEdit?.id !== c.id && (
-                  <text
-                    x={c.x + c.w / 2}
-                    y={c.y + c.h / 2}
-                    textAnchor="middle"
-                    dominantBaseline="central"
-                    fontSize={fs}
-                    fill={c.color ?? "#1f2937"}
-                    fontFamily={fontFamily}
-                    style={{ pointerEvents: "none", userSelect: "none" }}
-                  >
-                    {c.text || "吹き出し"}
-                  </text>
-                )}
+                {labelEdit?.id !== c.id && (() => {
+                  const cx = c.x + c.w / 2;
+                  const clines = (c.text || "吹き出し").split("\n");
+                  const clh = fs * 1.3;
+                  return (
+                    <text
+                      x={cx}
+                      y={c.y + c.h / 2}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fontSize={fs}
+                      fill={c.color ?? "#1f2937"}
+                      fontFamily={fontFamily}
+                      style={{ pointerEvents: "none", userSelect: "none" }}
+                    >
+                      {clines.map((ln, i) => (
+                        <tspan key={i} x={cx} dy={i === 0 ? -(clines.length - 1) * clh / 2 : clh}>
+                          {ln || " "}
+                        </tspan>
+                      ))}
+                    </text>
+                  );
+                })()}
                 {sel && (
                   <>
                     {/* 4 corner resize handles */}
@@ -969,31 +996,47 @@ export default function MindMapCanvas() {
         />
       )}
 
-      {/* inline label editor for summary / relation */}
-      {labelEdit && (
-        <input
-          autoFocus
-          value={labelEdit.value}
-          onChange={(e) => setLabelEdit({ ...labelEdit, value: e.target.value })}
-          onBlur={() => {
-            if (labelEdit.kind === "summary") updateSummary(labelEdit.id, { label: labelEdit.value });
-            else if (labelEdit.kind === "relation") updateRelation(labelEdit.id, { label: labelEdit.value });
-            else updateCallout(labelEdit.id, { text: labelEdit.value });
-            setLabelEdit(null);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-            else if (e.key === "Escape") setLabelEdit(null);
-            e.stopPropagation();
-          }}
-          className="absolute z-20 -translate-x-1/2 -translate-y-1/2 rounded border-2 border-blue-500 bg-white px-1 text-center text-sm outline-none"
-          style={{
-            left: vp.tx + labelEdit.x * vp.scale,
-            top: vp.ty + labelEdit.y * vp.scale,
-            width: 120,
-          }}
-        />
-      )}
+      {/* inline label editor: 吹き出し is multi-line (textarea, Enter=改行); summary/relation are single-line */}
+      {labelEdit && (() => {
+        const commit = () => {
+          if (labelEdit.kind === "summary") updateSummary(labelEdit.id, { label: labelEdit.value });
+          else if (labelEdit.kind === "relation") updateRelation(labelEdit.id, { label: labelEdit.value });
+          else updateCallout(labelEdit.id, { text: labelEdit.value });
+          setLabelEdit(null);
+        };
+        const common = {
+          autoFocus: true as const,
+          value: labelEdit.value,
+          onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setLabelEdit({ ...labelEdit, value: e.target.value }),
+          onBlur: commit,
+          style: { left: vp.tx + labelEdit.x * vp.scale, top: vp.ty + labelEdit.y * vp.scale, width: 140 },
+        };
+        if (labelEdit.kind === "callout") {
+          return (
+            <textarea
+              {...common}
+              rows={Math.max(2, labelEdit.value.split("\n").length)}
+              onKeyDown={(e) => {
+                // Enter = 改行（テキストエリア既定）。確定は Esc またはフォーカス外し。
+                if (e.key === "Escape") commit();
+                e.stopPropagation();
+              }}
+              className="absolute z-20 -translate-x-1/2 -translate-y-1/2 resize-none rounded border-2 border-blue-500 bg-white px-1 py-0.5 text-center text-sm leading-tight outline-none"
+            />
+          );
+        }
+        return (
+          <input
+            {...common}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+              else if (e.key === "Escape") setLabelEdit(null);
+              e.stopPropagation();
+            }}
+            className="absolute z-20 -translate-x-1/2 -translate-y-1/2 rounded border-2 border-blue-500 bg-white px-1 text-center text-sm outline-none"
+          />
+        );
+      })()}
 
       {editingNode ? (
         // Uncontrolled textarea — browser owns the input value (IME / 日本語入力が

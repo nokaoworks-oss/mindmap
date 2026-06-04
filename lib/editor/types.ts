@@ -15,6 +15,7 @@ export interface MindNode {
   note?: string;
   icon?: string;
   collapsed?: boolean;
+  checkbox?: boolean; // undefined = no checkbox; false = unchecked; true = checked
   style?: NodeStyle;
   layout?: LayoutType; // overrides layout for this node's subtree
   offset?: { dx: number; dy: number }; // manual drag offset applied to this node's whole subtree

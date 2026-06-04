@@ -82,6 +82,9 @@ interface MapState {
   setNodeStyle: (id: string, style: NodeStyle) => void;
   clearNodeStyle: (id: string) => void;
   setIcon: (id: string, icon: string | undefined) => void;
+  prependIcon: (id: string, icon: string) => void;
+  toggleCheckbox: (id: string) => void; // add/remove the checkbox on a node
+  toggleChecked: (id: string) => void;  // flip checked/unchecked state
   setNodeImage: (id: string, image: { src: string; w: number; h: number } | undefined) => void;
   setTheme: (theme: MindTheme) => void;
   setLayout: (layout: LayoutType) => void;
@@ -457,6 +460,30 @@ export const useMapStore = create<MapState>((set, get) => {
       commit((d) => {
         const f = findIn(d, id);
         if (f) f.node.icon = icon;
+      }),
+
+    // アイコンをテキストの先頭に挿入する（全レイアウト共通: node.text を変更するだけ）。
+    prependIcon: (id, icon) =>
+      commit((d) => {
+        const f = findIn(d, id);
+        if (!f) return;
+        const cur = f.node.text ?? "";
+        f.node.text = cur.startsWith(icon) ? cur : icon + cur;
+      }),
+
+    // チェックボックスの有無を切り替え（なし→未チェックで追加 / あり→削除）。
+    toggleCheckbox: (id) =>
+      commit((d) => {
+        const f = findIn(d, id);
+        if (!f) return;
+        f.node.checkbox = f.node.checkbox === undefined ? false : undefined;
+      }),
+
+    // チェック状態を反転（ノード上のチェックボックスをクリックしたとき）。
+    toggleChecked: (id) =>
+      commit((d) => {
+        const f = findIn(d, id);
+        if (f && f.node.checkbox !== undefined) f.node.checkbox = !f.node.checkbox;
       }),
 
     setNodeImage: (id, image) =>

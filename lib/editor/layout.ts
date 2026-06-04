@@ -34,6 +34,7 @@ const PADDING_Y = 9;
 const MIN_WIDTH = 60;
 const MAX_WIDTH = 760;
 const H_LEVEL_GAP = 36;
+const H_TREE_LEVEL_GAP = 22; // ツリーマップ(横)の親→子 横コネクタ長（map より短く）
 const V_LEVEL_GAP = 44;
 
 // Measure text width with a real canvas so CJK / mixed strings size correctly (the old
@@ -106,7 +107,10 @@ export interface NodeContent {
   lineH: number;
   fontSize: number;
   fontWeight: number;
+  cbW: number; // reserved width for an interactive checkbox at the node's left (0 if none)
 }
+
+const CHECKBOX_GAP = 6; // gap between checkbox and text
 
 // Single source of truth for a node's content layout (image on top + wrapped text below).
 export function measureNode(node: MindNode): NodeContent {
@@ -125,13 +129,14 @@ export function measureNode(node: MindNode): NodeContent {
     imgW = Math.min(IMG_MAX_W, node.image.w);
     imgH = Math.round((imgW * node.image.h) / node.image.w);
   }
-  const contentW = Math.max(hasText ? textW : 0, imgW);
+  const cbW = node.checkbox !== undefined ? fontSize + CHECKBOX_GAP : 0;
+  const contentW = Math.max(hasText ? textW : 0, imgW) + cbW;
   const width = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.ceil(contentW) + PADDING_X * 2));
   const textH = hasText ? lines.length * lineH : 0;
   const gap = imgH && textH ? IMG_TEXT_GAP : 0;
   const inner = imgH + gap + textH;
   const height = (inner > 0 ? inner : lineH) + PADDING_Y * 2;
-  return { width, height, imgW, imgH, lines, hasText, lineH, fontSize, fontWeight };
+  return { width, height, imgW, imgH, lines, hasText, lineH, fontSize, fontWeight, cbW };
 }
 
 export function estimateNodeSize(node: MindNode): { width: number; height: number } {
@@ -278,17 +283,28 @@ function layoutDirectional(
   });
 
   const elbow = connStyleOf(type).startsWith("elbow");
-  const levelGap = orient === "h" ? H_LEVEL_GAP : V_LEVEL_GAP;
+  // ツリーマップ(横, elbow)は親→子の横コネクタを短めにして詰める。マインドマップ(curve)は従来通り。
+  const levelGap = orient === "h" ? (elbow ? H_TREE_LEVEL_GAP : H_LEVEL_GAP) : V_LEVEL_GAP;
   const slotGap = orient === "h" ? (elbow ? 8 : 14) : 26;
   const crossExtents = childLayouts.map(({ bounds }) =>
     orient === "h" ? bounds.maxY - bounds.minY : bounds.maxX - bounds.minX
   );
-  const totalCross = crossExtents.reduce((a, b) => a + b, 0) + slotGap * (childLayouts.length - 1);
-  // "start": stack children so the block's leading edge aligns with the parent's FAR edge
-  // (top edge for horizontal, left edge for vertical) — Edrawmind outline/tree style, where a
-  // single child sits ~centered on the parent instead of drifting a full node-height below it.
+  // 枠で囲む clearance: add BOUNDARY_SPACING ONLY at a boundary EDGE — i.e. between two adjacent
+  // children whose boundary membership differs. Children INSIDE the same boundary keep their
+  // normal gap (the frame stays tight), and non-boundaried siblings are untouched. gaps[i] is the
+  // gap placed AFTER child i.
+  const sigs = childLayouts.map(({ sub }) => subtreeBoundarySig(sub));
+  const gaps = childLayouts.map((_, i) =>
+    slotGap + (i + 1 < sigs.length && sigs[i] !== sigs[i + 1] ? BOUNDARY_SPACING : 0)
+  );
+  const totalCross = crossExtents.reduce((a, b) => a + b, 0) + gaps.slice(0, -1).reduce((a, b) => a + b, 0);
+  // "start": stack the children block starting at the parent's NEAR edge (bottom edge for a
+  // horizontal tree, right edge for a vertical tree) so every child sits BELOW / AFTER the parent.
+  // The connector then drops straight down from the parent's bottom-center and branches into each
+  // child — the Edrawmind logic-chart look. (Earlier this centered the first child on the parent,
+  // which left the first child level with the parent and produced an ugly side-branch.)
   // "center": center the whole block on the parent (mindmap / org chart style).
-  let crossCursor = align === "start" ? -(orient === "h" ? rootSize.height : rootSize.width) / 2 : -totalCross / 2;
+  let crossCursor = align === "start" ? (orient === "h" ? rootSize.height : rootSize.width) / 2 : -totalCross / 2;
   // Children are aligned by their LEADING EDGE (the edge facing the parent), not their centers,
   // so wide/tall nodes don't extend back toward the parent and overlap the connector spine.
   const lead = (orient === "h" ? rootSize.width : rootSize.height) / 2 + levelGap;
@@ -296,7 +312,7 @@ function layoutDirectional(
   childLayouts.forEach(({ sub, bounds }, i) => {
     const crossSize = crossExtents[i];
     const crossCenter = crossCursor + crossSize / 2;
-    crossCursor += crossSize + slotGap;
+    crossCursor += crossSize + gaps[i];
     const boundsCenterCross = orient === "h" ? (bounds.minY + bounds.maxY) / 2 : (bounds.minX + bounds.maxX) / 2;
     if (orient === "h") {
       // Place the sub-tree's NEAR edge (in main-axis) at `lead` — not the child node's edge.
@@ -559,6 +575,25 @@ function translate(placed: PlacedMap, dx: number, dy: number) {
   });
 }
 
+// Per-node 枠で囲む (boundary) signature: nodeId -> sorted-joined boundary ids the node belongs to
+// ("" / absent = not boundaried). Set once per layoutMindMap() call. Used to add extra spacing
+// ONLY at a boundary edge (between children with differing membership), never inside a boundary
+// and never along the main/depth axis — so alignment is preserved.
+let nodeBoundaryKey: Map<string, string> = new Map();
+// frame pad (matches computeBoundaryRects BOUNDARY_PAD) + a small visible gap to the neighbour
+const BOUNDARY_SPACING = 14 + 8;
+
+// the set of boundaries this subtree touches, as a stable signature string
+function subtreeBoundarySig(sub: PlacedMap): string {
+  if (!nodeBoundaryKey.size) return "";
+  const set = new Set<string>();
+  for (const id of sub.keys()) {
+    const k = nodeBoundaryKey.get(id);
+    if (k) set.add(k);
+  }
+  return [...set].sort().join("|");
+}
+
 function boundsOf(placed: PlacedMap) {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   placed.forEach((p) => {
@@ -764,6 +799,20 @@ function buildEdges(node: MindNode, effType: LayoutType, placed: PlacedMap, edge
 }
 
 export function layoutMindMap(doc: MindDoc): LayoutResult {
+  // Map each boundaried node to a signature of the boundaries it belongs to, so layoutDirectional
+  // can add gap only at boundary edges (keeping the frame clear of siblings) without disturbing
+  // internal spacing or depth-axis alignment.
+  nodeBoundaryKey = new Map();
+  {
+    const acc = new Map<string, string[]>();
+    for (const b of doc.boundaries ?? []) for (const id of b.nodeIds) {
+      const arr = acc.get(id) ?? [];
+      arr.push(b.id);
+      acc.set(id, arr);
+    }
+    for (const [id, arr] of acc) nodeBoundaryKey.set(id, arr.sort().join(","));
+  }
+
   const rootType: LayoutType = doc.root.layout ?? doc.layout ?? "map-right";
   const placed = layoutSubtree(doc.root, rootType, 0, -1);
   applyOffsets(doc.root, placed);
