@@ -6,6 +6,7 @@ import { layoutMindMap, computeBoundaryRects, computeRelationPaths, computeSumma
 import { getTheme } from "@/lib/editor/themes";
 import type { MindNode, NodeStyle } from "@/lib/editor/types";
 import { docRoots } from "@/lib/editor/types";
+import type { RemoteFocus, RemoteCursor } from "./EditorShell";
 
 interface Viewport {
   tx: number;
@@ -97,7 +98,15 @@ function calloutShape(x: number, y: number, w: number, h: number, tipX: number, 
 }
 
 
-export default function MindMapCanvas() {
+export default function MindMapCanvas({
+  remoteFoci = [],
+  remoteCursors = [],
+  onCursorMove,
+}: {
+  remoteFoci?: RemoteFocus[];
+  remoteCursors?: RemoteCursor[];
+  onCursorMove?: (pt: { x: number; y: number } | null) => void;
+}) {
   const doc = useMapStore((s) => s.doc);
   const selectedIds = useMapStore((s) => s.selectedIds);
   const boundarySelectedId = useMapStore((s) => s.boundarySelectedId);
@@ -182,6 +191,8 @@ export default function MindMapCanvas() {
   // IME (日本語など) の変換確定前に setTextTransient を呼ぶと変換が壊れるので、
   // compositionstart..compositionend の間は doc 同期をスキップする。
   const imeComposing = useRef(false);
+  // throttle for broadcasting our live cursor position (~50ms)
+  const lastCursorSent = useRef(0);
 
   // mirrored refs so the mount-only global listeners read fresh values
   const marqueeRectRef = useRef(marqueeRect);
@@ -639,6 +650,15 @@ export default function MindMapCanvas() {
     <div
       ref={containerRef}
       className="relative h-full w-full cursor-default overflow-hidden select-none"
+      onPointerMove={(e) => {
+        if (!onCursorMove) return;
+        const now = Date.now();
+        if (now - lastCursorSent.current < 100) return; // throttle (~10/秒: Realtime 消費を抑制)
+        lastCursorSent.current = now;
+        const { x, y } = screenToContent(e.clientX, e.clientY);
+        onCursorMove({ x, y });
+      }}
+      onPointerLeave={() => onCursorMove?.(null)}
     >
       <svg className="h-full w-full" id="mindmap-svg" style={{ overflow: "visible" }} onPointerDown={onBgPointerDown}>
         <defs>
@@ -765,25 +785,30 @@ export default function MindMapCanvas() {
                     </g>
                   );
                 })()}
-                {editingId !== n.id && mc.hasText && (
-                  <text
-                    key={`${n.x},${textCenterY},${st.fontSize},${n.node.icon ?? ""},${mc.cbW},${n.node.text}`}
-                    x={n.x + mc.cbW / 2}
-                    y={textCenterY}
-                    textAnchor="middle"
-                    dominantBaseline="central"
-                    fontFamily={fontFamily}
-                    fontSize={st.fontSize}
-                    fontWeight={st.fontWeight}
-                    fill={st.color}
-                  >
-                    {lines.map((ln, i) => (
-                      <tspan key={i} x={n.x + mc.cbW / 2} dy={i === 0 ? -(lines.length - 1) * st.fontSize * 0.7 : st.fontSize * 1.4}>
-                        {(i === 0 && n.node.icon ? n.node.icon + " " : "") + (ln || " ")}
-                      </tspan>
-                    ))}
-                  </text>
-                )}
+                {editingId !== n.id && mc.hasText && (() => {
+                  // 中央左揃え: vertically centered (textCenterY), horizontally left-aligned at the
+                  // node's left padding (PADDING_X = 16), shifted right past the checkbox (cbW).
+                  const textStartX = x + 16 + mc.cbW;
+                  return (
+                    <text
+                      key={`${textStartX},${textCenterY},${st.fontSize},${n.node.icon ?? ""},${mc.cbW},${n.node.text}`}
+                      x={textStartX}
+                      y={textCenterY}
+                      textAnchor="start"
+                      dominantBaseline="central"
+                      fontFamily={fontFamily}
+                      fontSize={st.fontSize}
+                      fontWeight={st.fontWeight}
+                      fill={st.color}
+                    >
+                      {lines.map((ln, i) => (
+                        <tspan key={i} x={textStartX} dy={i === 0 ? -(lines.length - 1) * st.fontSize * 0.7 : st.fontSize * 1.4}>
+                          {(i === 0 && n.node.icon ? n.node.icon + " " : "") + (ln || " ")}
+                        </tspan>
+                      ))}
+                    </text>
+                  );
+                })()}
 
                 {n.node.children.length > 0 ? (() => {
                   const tcx = n.toggleAtBottom ? n.x : n.x + n.width / 2 + 10;
@@ -797,6 +822,26 @@ export default function MindMapCanvas() {
                     </g>
                   );
                 })() : null}
+              </g>
+            );
+          })}
+
+          {/* remote collaborators' live focus: colored ring + name pill on the node each is editing */}
+          {remoteFoci.map((f) => {
+            const n = nodes.find((nn) => nn.id === f.nodeId);
+            if (!n) return null;
+            const x = n.x - n.width / 2;
+            const y = n.y - n.height / 2;
+            const pillW = f.name.length * 9 + 14;
+            return (
+              <g key={f.id} style={{ pointerEvents: "none" }}>
+                <rect x={x - 3} y={y - 3} width={n.width + 6} height={n.height + 6} rx={10} fill="none" stroke={f.color} strokeWidth={2} />
+                <g transform={`translate(${n.x},${y - 16})`}>
+                  <rect x={-pillW / 2} y={-10} width={pillW} height={18} rx={9} fill={f.color} />
+                  <text x={0} y={0} textAnchor="middle" dominantBaseline="central" fontSize={11} fontWeight={600} fill="#ffffff" fontFamily={fontFamily}>
+                    {f.name}
+                  </text>
+                </g>
               </g>
             );
           })}
@@ -1082,7 +1127,7 @@ export default function MindMapCanvas() {
             }
             e.stopPropagation();
           }}
-          className="absolute z-10 resize-none overflow-hidden rounded-lg border-2 border-blue-500 px-2 py-1 text-center leading-tight outline-none"
+          className="absolute z-10 resize-none overflow-hidden rounded-lg border-2 border-blue-500 px-2 py-1 text-left leading-tight outline-none"
           style={{
             left: vp.tx + (editingNode.x - editingNode.width / 2) * vp.scale,
             top: vp.ty + (editingNode.y - editingNode.height / 2) * vp.scale,
@@ -1097,6 +1142,25 @@ export default function MindMapCanvas() {
           }}
         />
       ) : null}
+
+      {/* remote collaborators' live mouse cursors (content coords → screen via viewport) */}
+      {remoteCursors.map((c) => (
+        <div
+          key={c.id}
+          className="pointer-events-none absolute z-20"
+          style={{ left: vp.tx + c.x * vp.scale, top: vp.ty + c.y * vp.scale }}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill={c.color} style={{ filter: "drop-shadow(0 1px 1px rgba(0,0,0,0.3))" }}>
+            <path d="M5 3l15 8-6.5 1.5L11 19 5 3z" />
+          </svg>
+          <span
+            className="absolute left-4 top-3 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold text-white"
+            style={{ background: c.color }}
+          >
+            {c.name}
+          </span>
+        </div>
+      ))}
 
       <div className="absolute bottom-4 right-4 flex gap-1 rounded-lg bg-white/90 p-1 shadow">
         <button className="h-8 w-8 rounded text-lg hover:bg-gray-100" onClick={() => setVp((v) => ({ ...v, scale: Math.min(3, v.scale * 1.1) }))} title="Zoom in">

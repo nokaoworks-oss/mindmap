@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState } from "react";
 import { useMapStore } from "@/lib/store/mapStore";
 import { exportJSON, exportPNG, exportPDF, importJSON } from "@/lib/editor/export";
@@ -138,7 +139,13 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
 
   return (
     <div className="flex items-center gap-1 border-b border-black/10 px-3 py-1.5">
-      <span className="font-semibold text-gray-800">Mindmap</span>
+      <Link
+        href="/dashboard"
+        className="rounded px-1 font-semibold text-gray-800 hover:bg-gray-100 hover:text-blue-600"
+        title="ダッシュボードに戻る（ファイル切り替え）"
+      >
+        Mindmap
+      </Link>
       <input
         value={title}
         onChange={(e) => setTitle(e.target.value)}

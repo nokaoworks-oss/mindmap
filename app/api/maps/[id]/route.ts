@@ -14,7 +14,7 @@ export async function GET(_req: Request, { params }: Params) {
 
   const { data, error } = await supabase
     .from("mindmaps")
-    .select("id, title, doc, updated_at, public_token, tags")
+    .select("id, title, doc, updated_at, public_token, public_can_edit, tags")
     .eq("id", id)
     .maybeSingle();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

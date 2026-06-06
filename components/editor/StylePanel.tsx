@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useMapStore } from "@/lib/store/mapStore";
 import type { MindDoc, MindNode, NodeStyle } from "@/lib/editor/types";
 import { docRoots } from "@/lib/editor/types";
@@ -186,6 +187,34 @@ function CalloutEditor({ id }: { id: string }) {
   );
 }
 
+// 色を「ピッカー」と「hex 値テキスト」の両方で設定できる行。
+// テキスト入力は途中の値 (#ff など) を打てるようローカル state を持ち、正しい hex のときだけ反映する。
+function ColorField({ label, value, onChange, title }: { label: string; value: string; onChange: (v: string) => void; title?: string }) {
+  const [text, setText] = useState(value);
+  // 外部 (選択ノード変更・ピッカー操作) の値に追従
+  useEffect(() => setText(value), [value]);
+  const handleText = (v: string) => {
+    setText(v);
+    if (/^#[0-9a-fA-F]{6}$/.test(v) || /^#[0-9a-fA-F]{3}$/.test(v)) onChange(v);
+  };
+  return (
+    <div className="flex items-center justify-between gap-2 py-1.5">
+      <span className="text-sm text-gray-600">{label}</span>
+      <div className="flex items-center gap-1">
+        <input
+          type="text"
+          value={text}
+          onChange={(e) => handleText(e.target.value)}
+          onBlur={() => setText(value)}
+          placeholder="#ffffff"
+          className="w-20 rounded border border-gray-200 px-1.5 py-1 font-mono text-xs uppercase focus:border-blue-500 focus:outline-none"
+        />
+        <input type="color" value={value} onChange={(e) => onChange(e.target.value)} title={title} className="h-7 w-10 cursor-pointer rounded border" />
+      </div>
+    </div>
+  );
+}
+
 export default function StylePanel() {
   const selectedIds = useMapStore((s) => s.selectedIds);
   const boundarySelectedId = useMapStore((s) => s.boundarySelectedId);
@@ -250,21 +279,25 @@ export default function StylePanel() {
         スタイル{selectedIds.length > 1 ? ` (${selectedIds.length}件)` : ""}
       </h3>
 
-      <div className={row}>
-        <span className="text-sm text-gray-600">背景色</span>
-        <input type="color" value={bg} onChange={(e) => apply({ background: e.target.value })} className="h-7 w-10 cursor-pointer rounded border" />
-      </div>
-      <div className={row}>
-        <span className="text-sm text-gray-600">文字色</span>
-        <input type="color" value={color} onChange={(e) => apply({ color: e.target.value })} className="h-7 w-10 cursor-pointer rounded border" />
-      </div>
-      <div className={row}>
-        <span className="text-sm text-gray-600">線の色</span>
-        <input type="color" value={lineColor} onChange={(e) => apply({ lineColor: e.target.value })} className="h-7 w-10 cursor-pointer rounded border" title="このノードに入る線の色" />
-      </div>
+      <ColorField label="背景色" value={bg} onChange={(v) => apply({ background: v })} />
+      <ColorField label="文字色" value={color} onChange={(v) => apply({ color: v })} />
+      <ColorField label="線の色" value={lineColor} onChange={(v) => apply({ lineColor: v })} title="このノードに入る線の色" />
       <div className={row}>
         <span className="text-sm text-gray-600">文字サイズ</span>
-        <input type="range" min={11} max={28} value={fontSize} onChange={(e) => apply({ fontSize: Number(e.target.value) })} className="w-28" />
+        <div className="flex items-center gap-2">
+          <input type="range" min={11} max={28} value={Math.min(28, Math.max(11, fontSize))} onChange={(e) => apply({ fontSize: Number(e.target.value) })} className="w-20" />
+          <input
+            type="number"
+            min={8}
+            max={96}
+            value={fontSize}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (Number.isFinite(v) && v >= 8 && v <= 96) apply({ fontSize: v });
+            }}
+            className="w-14 rounded border border-gray-200 px-1.5 py-1 text-xs focus:border-blue-500 focus:outline-none"
+          />
+        </div>
       </div>
       <div className={row}>
         <span className="text-sm text-gray-600">形状</span>

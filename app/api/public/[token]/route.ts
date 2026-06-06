@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createAdminClient } from "@/lib/supabase/server";
 
 type Params = { params: Promise<{ token: string }> };
 
@@ -11,10 +11,42 @@ export async function GET(_req: Request, { params }: Params) {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("mindmaps")
-    .select("id, title, doc, updated_at")
+    .select("id, title, doc, updated_at, public_can_edit")
     .eq("public_token", token)
     .maybeSingle();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   if (!data) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return NextResponse.json({ map: data });
+}
+
+// PUT: 公開リンク経由の匿名編集。token + public_can_edit=true を満たす場合のみ
+// service_role で部分更新する。owner_id は変更しない。
+export async function PUT(req: Request, { params }: Params) {
+  const { token } = await params;
+  if (!token || token.length < 16) return NextResponse.json({ error: "Invalid token" }, { status: 400 });
+
+  const body = await req.json().catch(() => null);
+  if (!body) return NextResponse.json({ error: "Invalid body" }, { status: 400 });
+
+  const admin = createAdminClient();
+  const { data: row, error: selErr } = await admin
+    .from("mindmaps")
+    .select("id, public_can_edit")
+    .eq("public_token", token)
+    .maybeSingle();
+  if (selErr) return NextResponse.json({ error: selErr.message }, { status: 500 });
+  if (!row) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!row.public_can_edit) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+
+  const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  if (typeof body.title === "string") update.title = body.title;
+  if (body.doc !== undefined) update.doc = body.doc;
+  if (typeof body.thumbnail_url === "string") update.thumbnail_url = body.thumbnail_url;
+  if (Object.keys(update).length === 1) {
+    return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
+  }
+
+  const { error } = await admin.from("mindmaps").update(update).eq("id", row.id);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ ok: true });
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Toolbar from "./Toolbar";
 import MindMapCanvas from "./MindMapCanvas";
 import StylePanel from "./StylePanel";
@@ -9,13 +9,14 @@ import { getTheme } from "@/lib/editor/themes";
 import { generateThumbnailDataUri } from "@/lib/editor/thumbnail";
 import type { MindDoc } from "@/lib/editor/types";
 import { createClient } from "@/lib/supabase/client";
+import type { RealtimeChannel } from "@supabase/supabase-js";
 
 const STORAGE_KEY = "mindmap:autosave";
 
 // Save / Realtime tuning. Tuned so a typical editing session sends ~ < 1 request/sec.
 const LOCAL_DEBOUNCE_MS = 700;
 const CLOUD_DEBOUNCE_MS = 1500;
-const VERSION_SNAPSHOT_INTERVAL_MS = 5 * 60 * 1000;
+const VERSION_SNAPSHOT_INTERVAL_MS = 20 * 60 * 1000;
 const LIVE_BROADCAST_DEBOUNCE_MS = 600; // co-editing live broadcast
 
 interface Saved {
@@ -35,11 +36,54 @@ function makeSenderId() {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
 }
 
-export default function EditorShell() {
+// Stable per-tab color/label derived from the senderId, so each collaborator gets a
+// distinct, consistent focus indicator without any identity plumbing.
+const FOCUS_COLORS = ["#ef4444", "#f59e0b", "#10b981", "#3b82f6", "#8b5cf6", "#ec4899", "#14b8a6", "#f97316"];
+function focusColor(id: string) {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return FOCUS_COLORS[h % FOCUS_COLORS.length];
+}
+function focusName(id: string) {
+  return "👤 " + id.replace(/-/g, "").slice(0, 4);
+}
+
+// Other editors' live focus (which node each is selecting/editing). Driven by presence.
+export interface RemoteFocus {
+  id: string;
+  nodeId: string;
+  color: string;
+  name: string;
+}
+
+// Other editors' live mouse cursor (content-space coords). Driven by broadcast.
+export interface RemoteCursor {
+  id: string;
+  x: number;
+  y: number;
+  color: string;
+  name: string;
+}
+
+interface EditorShellProps {
+  // 公開リンク経由の編集モード。指定された場合は cloud map id をこの id 固定で扱い、
+  // 保存先は /api/public/[token] (匿名 PUT) になる。
+  publicEdit?: { token: string; mapId: string; initialTitle: string; initialDoc: MindDoc };
+}
+
+export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
   // null = local (localStorage), string = cloud map id
-  const [mapId, setMapId] = useState<string | null>(null);
+  const [mapId, setMapId] = useState<string | null>(publicEdit?.mapId ?? null);
   // count of remote editors detected via presence (excluding self)
   const [presence, setPresence] = useState(0);
+  // other editors' live focus (which node each is on), rendered on the canvas
+  const [remoteFoci, setRemoteFoci] = useState<RemoteFocus[]>([]);
+  // other editors' live mouse cursors (content coords), rendered on the canvas
+  const [remoteCursors, setRemoteCursors] = useState<RemoteCursor[]>([]);
+  // the live channel, exposed so the canvas can broadcast our cursor position
+  const channelRef = useRef<RealtimeChannel | null>(null);
+  // collapsible style sidebar
+  const [panelOpen, setPanelOpen] = useState(true);
   // ms timestamp of our last PUT; treat any postgres_changes within ~3s of that as our own echo.
   const lastSelfWriteAt = useRef<number>(0);
   // ms timestamp of our last version snapshot POST
@@ -48,12 +92,21 @@ export default function EditorShell() {
   const saving = useRef(false);
   // unique id per tab for the live broadcast (so we don't apply our own echoes)
   const senderId = useRef<string>("");
-  // suppress next broadcast (when we just applied a remote update — avoid ping-pong)
-  const suppressNextBroadcast = useRef(false);
+  // true while we're applying a remote update — gates our broadcast subscriber so we don't
+  // echo a peer's change back to them (which, with debounce, could ship a stale doc and
+  // clobber their newer local edits). Cleared on a microtask after the store update flushes.
+  const applyingRemote = useRef(false);
 
-  // load once on mount: cloud if ?id= present, else localStorage
+  // load once on mount: public-edit > cloud (?id=) > localStorage
   useEffect(() => {
     if (!senderId.current) senderId.current = makeSenderId();
+    if (publicEdit) {
+      useMapStore.setState({ cloudMapId: publicEdit.mapId });
+      useMapStore.getState().setDoc(publicEdit.initialDoc, true);
+      useMapStore.setState({ title: publicEdit.initialTitle });
+      useMapStore.getState().markClean();
+      return;
+    }
     const id = new URLSearchParams(window.location.search).get("id");
     if (id) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time init from URL
@@ -96,7 +149,16 @@ export default function EditorShell() {
         if (saving.current) return;
         saving.current = true;
         try {
-          if (mapId) {
+          if (publicEdit) {
+            let thumbnail_url = "";
+            try { thumbnail_url = generateThumbnailDataUri(state.doc as MindDoc); } catch {}
+            lastSelfWriteAt.current = Date.now();
+            await fetch(`/api/public/${publicEdit.token}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ title: state.title, doc: state.doc, thumbnail_url }),
+            });
+          } else if (mapId) {
             let thumbnail_url = "";
             try { thumbnail_url = generateThumbnailDataUri(state.doc as MindDoc); } catch {}
             lastSelfWriteAt.current = Date.now();
@@ -128,7 +190,7 @@ export default function EditorShell() {
       if (t) clearTimeout(t);
       unsub();
     };
-  }, [mapId]);
+  }, [mapId, publicEdit]);
 
   // Live concurrent editing via Supabase Realtime BROADCAST.
   //
@@ -153,21 +215,50 @@ export default function EditorShell() {
     const channel = supabase.channel(`map:${mapId}:live`, {
       config: { broadcast: { self: false }, presence: { key: senderId.current } },
     });
+    channelRef.current = channel;
 
     channel
+      .on("broadcast", { event: "cursor" }, ({ payload }) => {
+        const p = payload as { senderId?: string; x?: number; y?: number; color?: string; name?: string; gone?: boolean };
+        if (!p || p.senderId === senderId.current) return;
+        setRemoteCursors((prev) => {
+          const rest = prev.filter((c) => c.id !== p.senderId);
+          if (p.gone || typeof p.x !== "number" || typeof p.y !== "number") return rest;
+          return [...rest, { id: p.senderId!, x: p.x, y: p.y, color: p.color ?? "#888", name: p.name ?? "編集者" }];
+        });
+      })
       .on("broadcast", { event: "doc" }, ({ payload }) => {
         const p = payload as LivePayload;
         if (!p || p.senderId === senderId.current) return;
-        // apply incoming doc — mark clean so our autosave doesn't immediately echo back to cloud
-        suppressNextBroadcast.current = true;
-        useMapStore.getState().setDoc(p.doc, true);
-        useMapStore.setState({ title: p.title });
+        // Apply the peer's doc+title in a SINGLE store update so our broadcast subscriber
+        // fires at most once while applyingRemote is set — no echo back. Mark clean so our
+        // autosave doesn't re-persist it (the originator already saved via their own path).
+        // Preserve selectedIds/editingId so a remote update doesn't yank us out of an
+        // in-progress text edit.
+        applyingRemote.current = true;
+        useMapStore.setState({ doc: p.doc, title: p.title, past: [], future: [], dirty: false });
+        queueMicrotask(() => {
+          applyingRemote.current = false;
+        });
       })
       .on("presence", { event: "sync" }, () => {
-        const state = channel.presenceState();
-        // exclude self
-        const others = Object.keys(state).filter((k) => k !== senderId.current).length;
-        setPresence(others);
+        const state = channel.presenceState() as Record<
+          string,
+          Array<{ focusNodeId?: string | null; color?: string; name?: string }>
+        >;
+        const others = Object.entries(state).filter(([k]) => k !== senderId.current);
+        setPresence(others.length);
+        setRemoteFoci(
+          others
+            .map(([k, metas]) => {
+              const m = metas[metas.length - 1] ?? {};
+              return { id: k, nodeId: m.focusNodeId ?? null, color: m.color ?? "#888", name: m.name ?? "編集者" };
+            })
+            .filter((f): f is RemoteFocus => typeof f.nodeId === "string")
+        );
+        // drop cursors of peers who have left
+        const present = new Set(others.map(([k]) => k));
+        setRemoteCursors((prev) => prev.filter((c) => present.has(c.id)));
       })
       // postgres_changes still used as a *fallback* notification when broadcast was missed
       // (page just opened, payload too large, etc.). Shows nothing if broadcast already
@@ -182,17 +273,33 @@ export default function EditorShell() {
       )
       .subscribe(async (status) => {
         if (status === "SUBSCRIBED") {
-          await channel.track({ at: Date.now() });
+          await channel.track(buildPresence());
         }
       });
 
+    // current focus = the node we're editing, else the last-selected node
+    const focusNodeId = () => {
+      const st = useMapStore.getState();
+      return st.editingId ?? st.selectedIds[st.selectedIds.length - 1] ?? null;
+    };
+    const buildPresence = () => ({
+      at: Date.now(),
+      focusNodeId: focusNodeId(),
+      color: focusColor(senderId.current),
+      name: focusName(senderId.current),
+    });
+
     // broadcast our own changes on every store update (debounced)
     let bt: ReturnType<typeof setTimeout> | null = null;
+    let lastFocus: string | null | undefined;
     const unsub = useMapStore.subscribe((state) => {
-      if (suppressNextBroadcast.current) {
-        suppressNextBroadcast.current = false;
-        return;
+      // re-publish presence when our focus (selected/editing node) changes — cheap, immediate
+      const f = state.editingId ?? state.selectedIds[state.selectedIds.length - 1] ?? null;
+      if (f !== lastFocus) {
+        lastFocus = f;
+        channel.track(buildPresence()).catch(() => {});
       }
+      if (applyingRemote.current) return; // don't echo a remote-applied change back to peers
       if (bt) clearTimeout(bt);
       bt = setTimeout(() => {
         channel.send({
@@ -206,9 +313,23 @@ export default function EditorShell() {
     return () => {
       if (bt) clearTimeout(bt);
       unsub();
+      channelRef.current = null;
       supabase.removeChannel(channel);
     };
   }, [mapId]);
+
+  // broadcast our mouse cursor (content coords) to peers; pass null to hide it (pointer left)
+  const sendCursor = useCallback((pt: { x: number; y: number } | null) => {
+    const ch = channelRef.current;
+    if (!ch) return;
+    ch.send({
+      type: "broadcast",
+      event: "cursor",
+      payload: pt
+        ? { senderId: senderId.current, x: pt.x, y: pt.y, color: focusColor(senderId.current), name: focusName(senderId.current) }
+        : { senderId: senderId.current, gone: true },
+    }).catch(() => {});
+  }, []);
 
   const theme = getTheme(useMapStore((s) => s.doc).theme);
   return (
@@ -221,9 +342,20 @@ export default function EditorShell() {
       </div>
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div className="min-w-0 flex-1 overflow-hidden">
-          <MindMapCanvas />
+          <MindMapCanvas remoteFoci={remoteFoci} remoteCursors={remoteCursors} onCursorMove={sendCursor} />
         </div>
-        <StylePanel />
+        {/* collapsible style sidebar: a toggle tab stays pinned to the panel's left edge */}
+        <div className="relative flex shrink-0">
+          <button
+            onClick={() => setPanelOpen((v) => !v)}
+            className="absolute left-0 top-1/2 z-10 -translate-x-full -translate-y-1/2 rounded-l-md border border-r-0 border-black/10 bg-white px-1 py-3 text-gray-500 shadow-sm hover:bg-gray-50"
+            title={panelOpen ? "サイドバーを閉じる" : "サイドバーを開く"}
+            aria-label={panelOpen ? "サイドバーを閉じる" : "サイドバーを開く"}
+          >
+            {panelOpen ? "›" : "‹"}
+          </button>
+          {panelOpen && <StylePanel />}
+        </div>
       </div>
     </div>
   );

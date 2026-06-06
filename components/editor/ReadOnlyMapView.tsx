@@ -76,15 +76,19 @@ export default function ReadOnlyMapView({ doc }: { doc: MindDoc }) {
                 return (
                   <g key={n.id}>
                     <rect x={n.x - n.width / 2} y={n.y - n.height / 2} width={n.width} height={n.height} rx={8} fill={fill} stroke={stroke} strokeWidth={1.5} />
-                    {mc.hasText && (
-                      <text x={n.x} y={n.y} textAnchor="middle" dominantBaseline="central" fontFamily={fontFamily} fontSize={fontSize} fontWeight={fontWeight} fill={color}>
-                        {mc.lines.map((ln, i) => (
-                          <tspan key={i} x={n.x} dy={i === 0 ? -(mc.lines.length - 1) * fontSize * 0.7 : fontSize * 1.4}>
-                            {(i === 0 && n.node.icon ? n.node.icon + " " : "") + (ln || " ")}
-                          </tspan>
-                        ))}
-                      </text>
-                    )}
+                    {mc.hasText && (() => {
+                      // 中央左揃え (vertically centered, left-aligned) — matches the editor canvas.
+                      const textStartX = n.x - n.width / 2 + 16 + mc.cbW;
+                      return (
+                        <text x={textStartX} y={n.y} textAnchor="start" dominantBaseline="central" fontFamily={fontFamily} fontSize={fontSize} fontWeight={fontWeight} fill={color}>
+                          {mc.lines.map((ln, i) => (
+                            <tspan key={i} x={textStartX} dy={i === 0 ? -(mc.lines.length - 1) * fontSize * 0.7 : fontSize * 1.4}>
+                              {(i === 0 && n.node.icon ? n.node.icon + " " : "") + (ln || " ")}
+                            </tspan>
+                          ))}
+                        </text>
+                      );
+                    })()}
                   </g>
                 );
               })}

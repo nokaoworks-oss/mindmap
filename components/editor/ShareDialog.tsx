@@ -9,26 +9,25 @@ interface Props {
 }
 
 // 公開リンクの発行・確認・取消ダイアログ。owner 専用 API を叩く。
+// 「編集も許可する」をオンにすると、リンクを知っている人なら誰でも編集できる。
 export default function ShareDialog({ mapId, open, onClose }: Props) {
   const [token, setToken] = useState<string | null>(null);
+  const [canEdit, setCanEdit] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  // load current token state on open
   useEffect(() => {
     if (!open) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset state on open
     setError(null);
     setCopied(false);
     setBusy(true);
-    // The simplest way to know "is this shared" is to call /api/me path...
-    // but we don't have a GET on /api/maps/[id]/share. Instead we fetch the map row
-    // through the existing GET that returns title/doc — extend it later if needed.
     fetch(`/api/maps/${mapId}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         setToken(d?.map?.public_token ?? null);
+        setCanEdit(Boolean(d?.map?.public_can_edit));
       })
       .catch(() => setError("読み込みに失敗しました"))
       .finally(() => setBusy(false));
@@ -38,10 +37,40 @@ export default function ShareDialog({ mapId, open, onClose }: Props) {
     setBusy(true);
     setError(null);
     try {
-      const r = await fetch(`/api/maps/${mapId}/share`, { method: "POST" });
+      const r = await fetch(`/api/maps/${mapId}/share`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ canEdit }),
+      });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || "失敗しました");
       setToken(d.token);
+      setCanEdit(Boolean(d.canEdit));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "エラー");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const togglePermission = async (next: boolean) => {
+    if (!token) {
+      setCanEdit(next);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await fetch(`/api/maps/${mapId}/share`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ canEdit: next }),
+      });
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        throw new Error(d.error || "失敗しました");
+      }
+      setCanEdit(next);
     } catch (e) {
       setError(e instanceof Error ? e.message : "エラー");
     } finally {
@@ -57,6 +86,7 @@ export default function ShareDialog({ mapId, open, onClose }: Props) {
       const r = await fetch(`/api/maps/${mapId}/share`, { method: "DELETE" });
       if (!r.ok) throw new Error("失敗しました");
       setToken(null);
+      setCanEdit(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : "エラー");
     } finally {
@@ -69,10 +99,31 @@ export default function ShareDialog({ mapId, open, onClose }: Props) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30" onClick={onClose}>
-      <div className="w-[420px] rounded-xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+      <div className="w-[440px] rounded-xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <h2 className="mb-1 text-lg font-bold">マップを共有</h2>
-        <p className="mb-4 text-xs text-gray-500">公開リンクを知っている人なら誰でも閲覧できます（編集はできません）。</p>
+        <p className="mb-4 text-xs text-gray-500">
+          {canEdit
+            ? "公開リンクを知っている人なら誰でも閲覧・編集できます。"
+            : "公開リンクを知っている人なら誰でも閲覧できます（編集はできません）。"}
+        </p>
         {error && <p className="mb-3 text-sm text-red-600">{error}</p>}
+
+        <label className="mb-4 flex items-start gap-2 rounded-md bg-gray-50 p-3 text-sm">
+          <input
+            type="checkbox"
+            checked={canEdit}
+            disabled={busy}
+            onChange={(e) => togglePermission(e.target.checked)}
+            className="mt-0.5"
+          />
+          <span>
+            <span className="font-medium text-gray-800">編集も許可する</span>
+            <span className="block text-xs text-gray-500">
+              リンク所持者は匿名で編集可能になります。意図しない上書きにご注意ください。
+            </span>
+          </span>
+        </label>
+
         {token ? (
           <>
             <div className="mb-3 flex items-center gap-2">

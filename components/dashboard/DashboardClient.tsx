@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { importJSON } from "@/lib/editor/export";
 
 interface MapRow {
   id: string;
@@ -44,18 +45,15 @@ function sortMaps(maps: MapRow[], key: SortKey): MapRow[] {
 
 export default function DashboardClient({
   maps: initialMaps,
-  planName,
-  isPro,
   userEmail,
   displayName,
 }: {
   maps: MapRow[];
-  planName: string;
-  isPro: boolean;
   userEmail: string;
   displayName: string | null;
 }) {
   const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [maps, setMaps] = useState<MapRow[]>(initialMaps);
   const [query, setQuery] = useState("");
@@ -104,8 +102,20 @@ export default function DashboardClient({
         alert(data.message || data.error || "コピーに失敗しました");
         return;
       }
-      // refetch for the new row — simpler than reconstructing client-side
-      router.refresh();
+      // 一覧はローカル state で描画しているので、サーバが作った行を再現して即時追加する
+      // （router.refresh() では useState の初期値が更新されず、画面に反映されないため）。
+      const original = maps.find((m) => m.id === id);
+      const now = new Date().toISOString();
+      const newRow: MapRow = {
+        id: data.id,
+        title: original ? `${original.title} (コピー)` : "無題のマインドマップ (コピー)",
+        created_at: now,
+        updated_at: now,
+        thumbnail_url: original?.thumbnail_url ?? null,
+        tags: original?.tags ?? null,
+        public_token: null, // コピーは非公開で始まる
+      };
+      setMaps((prev) => [newRow, ...prev]);
     } finally {
       setBusy(false);
     }
@@ -171,13 +181,28 @@ export default function DashboardClient({
     }
   };
 
-  const goBilling = async (path: string) => {
+  // エクスポートした JSON ファイルをエクスプローラーで選び、新しいクラウドマップとして開く。
+  const openFromFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // 同じファイルを連続で選べるようリセット
+    if (!file) return;
     setBusy(true);
     try {
-      const res = await fetch(path, { method: "POST" });
+      const doc = await importJSON(file);
+      const title = file.name.replace(/\.json$/i, "") || "インポートしたマップ";
+      const res = await fetch("/api/maps", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, doc }),
+      });
       const data = await res.json();
-      if (data.url) window.location.href = data.url;
-      else alert(data.message || data.error || "エラーが発生しました");
+      if (!res.ok) {
+        alert(data.message || data.error || "開けませんでした");
+        return;
+      }
+      router.push(`/editor?id=${data.id}`);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "ファイルを開けませんでした");
     } finally {
       setBusy(false);
     }
@@ -189,21 +214,25 @@ export default function DashboardClient({
         <div>
           <h1 className="text-2xl font-bold">マイマップ</h1>
           <p className="text-sm text-gray-500">
-            プラン: <span className="font-medium">{planName}</span>
-            <span className="mx-2">·</span>
             <span title={userEmail}>{displayName ?? userEmail}</span>
           </p>
         </div>
         <div className="flex gap-2">
-          {isPro ? (
-            <button onClick={() => goBilling("/api/stripe/portal")} disabled={busy} className="rounded-lg border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50">
-              支払い管理
-            </button>
-          ) : (
-            <button onClick={() => goBilling("/api/stripe/checkout")} disabled={busy} className="rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white hover:bg-amber-600">
-              Proにアップグレード
-            </button>
-          )}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={openFromFile}
+          />
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            disabled={busy}
+            className="rounded-lg border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50 disabled:opacity-50"
+            title="エクスポートした JSON ファイルを開く"
+          >
+            ファイルを開く
+          </button>
           <button onClick={createMap} disabled={busy} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">
             ＋ 新規マップ
           </button>

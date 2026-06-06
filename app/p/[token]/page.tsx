@@ -1,24 +1,38 @@
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import ReadOnlyMapView from "@/components/editor/ReadOnlyMapView";
+import EditorShell from "@/components/editor/EditorShell";
 import type { MindDoc } from "@/lib/editor/types";
 
 type PageProps = { params: Promise<{ token: string }> };
 
 export const metadata = { title: "共有マインドマップ" };
 
-// 公開トークンによる閲覧専用ページ。サインインなしで開ける。
-// /api/public/[token] を経由してフェッチ → 読み取り専用ビューを表示。
+// 公開トークンによる共有ページ。public_can_edit によって閲覧専用 / 編集可能を切替。
 export default async function PublicMapPage({ params }: PageProps) {
   const { token } = await params;
 
-  // build absolute URL for SSR fetch
   const h = await headers();
   const host = h.get("host") ?? "localhost:3000";
   const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
   const res = await fetch(`${proto}://${host}/api/public/${token}`, { cache: "no-store" });
   if (!res.ok) notFound();
-  const { map } = (await res.json()) as { map: { id: string; title: string; doc: MindDoc; updated_at: string } };
+  const { map } = (await res.json()) as {
+    map: { id: string; title: string; doc: MindDoc; updated_at: string; public_can_edit: boolean };
+  };
+
+  if (map.public_can_edit) {
+    return (
+      <EditorShell
+        publicEdit={{
+          token,
+          mapId: map.id,
+          initialTitle: map.title,
+          initialDoc: map.doc,
+        }}
+      />
+    );
+  }
 
   return (
     <div className="flex h-screen flex-col">

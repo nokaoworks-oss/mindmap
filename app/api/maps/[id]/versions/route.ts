@@ -3,7 +3,9 @@ import { createClient } from "@/lib/supabase/server";
 
 type Params = { params: Promise<{ id: string }> };
 
-const MIN_INTERVAL_MS = 5 * 60 * 1000; // throttle: at most 1 snapshot per 5 minutes per map
+const MIN_INTERVAL_MS = 20 * 60 * 1000; // throttle: at most 1 snapshot per 20 minutes per map
+const MAX_VERSIONS = 30; // keep only the newest N snapshots per map
+const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000; // also drop snapshots older than 30 days
 
 // GET: list versions (most recent first). RLS limits to owner.
 export async function GET(_req: Request, { params }: Params) {
@@ -56,5 +58,33 @@ export async function POST(req: Request, { params }: Params) {
     .select("id, created_at")
     .single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  // Retention (best-effort, runs right after a new snapshot is created):
+  //  1) delete anything older than MAX_AGE_MS
+  //  2) keep only the newest MAX_VERSIONS rows
+  // RLS scopes both deletes to the owner's rows; failures don't fail the request.
+  void pruneVersions(supabase, id).catch(() => {});
+
   return NextResponse.json({ id: data.id, created_at: data.created_at });
+}
+
+async function pruneVersions(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  mapId: string
+) {
+  // 1) age-based: drop snapshots older than the cutoff
+  const cutoff = new Date(Date.now() - MAX_AGE_MS).toISOString();
+  await supabase.from("mindmap_versions").delete().eq("map_id", mapId).lt("created_at", cutoff);
+
+  // 2) count-based: keep newest MAX_VERSIONS, delete the rest
+  const { data: keep } = await supabase
+    .from("mindmap_versions")
+    .select("created_at")
+    .eq("map_id", mapId)
+    .order("created_at", { ascending: false })
+    .range(MAX_VERSIONS - 1, MAX_VERSIONS - 1)
+    .maybeSingle();
+  if (keep) {
+    await supabase.from("mindmap_versions").delete().eq("map_id", mapId).lt("created_at", keep.created_at);
+  }
 }

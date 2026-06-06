@@ -34,7 +34,7 @@ const PADDING_Y = 9;
 const MIN_WIDTH = 60;
 const MAX_WIDTH = 760;
 const H_LEVEL_GAP = 36;
-const H_TREE_LEVEL_GAP = 22; // ツリーマップ(横)の親→子 横コネクタ長（map より短く）
+const H_TREE_LEVEL_GAP = 50; // ツリーマップ(横)の親中央→子左端の水平コネクタ幅（固定。親ノード幅に依存しない）
 const V_LEVEL_GAP = 44;
 
 // Measure text width with a real canvas so CJK / mixed strings size correctly (the old
@@ -283,6 +283,9 @@ function layoutDirectional(
   });
 
   const elbow = connStyleOf(type).startsWith("elbow");
+  // 横ツリー(tree-right/left/both): 子は親の「下」に並ぶので、横コネクタを親ノード幅に依存しない
+  // 固定幅にできる（親の下端中央から出して、子の左端まで H_TREE_LEVEL_GAP の一定距離）。
+  const horizTree = orient === "h" && align === "start" && elbow;
   // ツリーマップ(横, elbow)は親→子の横コネクタを短めにして詰める。マインドマップ(curve)は従来通り。
   const levelGap = orient === "h" ? (elbow ? H_TREE_LEVEL_GAP : H_LEVEL_GAP) : V_LEVEL_GAP;
   const slotGap = orient === "h" ? (elbow ? 8 : 14) : 26;
@@ -305,9 +308,12 @@ function layoutDirectional(
   // which left the first child level with the parent and produced an ugly side-branch.)
   // "center": center the whole block on the parent (mindmap / org chart style).
   let crossCursor = align === "start" ? (orient === "h" ? rootSize.height : rootSize.width) / 2 : -totalCross / 2;
+  // 横ツリー: 親下端→先頭子上端のクロス距離を、子同士の間隔(slotGap)と揃える。
+  if (horizTree) crossCursor += slotGap;
   // Children are aligned by their LEADING EDGE (the edge facing the parent), not their centers,
   // so wide/tall nodes don't extend back toward the parent and overlap the connector spine.
-  const lead = (orient === "h" ? rootSize.width : rootSize.height) / 2 + levelGap;
+  // 横ツリーは親幅に依存しない固定幅(levelGap)。それ以外は親の half-size + gap で親をクリアする。
+  const lead = horizTree ? levelGap : (orient === "h" ? rootSize.width : rootSize.height) / 2 + levelGap;
 
   childLayouts.forEach(({ sub, bounds }, i) => {
     const crossSize = crossExtents[i];

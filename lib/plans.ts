@@ -32,7 +32,15 @@ export function planFor(plan: string | null | undefined): PlanLimits {
   return plan === "pro" ? PLANS.pro : PLANS.free;
 }
 
+// 開発期間中はマップ数上限を停止する。
+//  - ローカル開発 (NODE_ENV !== "production") では自動で無効化（設定不要）
+//  - デプロイ環境でも止めたい場合は環境変数 DISABLE_PLAN_LIMITS=true を設定
+// 本番化時は production ビルド & DISABLE_PLAN_LIMITS 未設定で自動的に上限が復活する。
+const PLAN_LIMITS_DISABLED =
+  process.env.DISABLE_PLAN_LIMITS === "true" || process.env.NODE_ENV !== "production";
+
 export function canCreateMap(plan: PlanLimits, currentCount: number): boolean {
+  if (PLAN_LIMITS_DISABLED) return true;
   return plan.maxMaps === -1 || currentCount < plan.maxMaps;
 }
 
