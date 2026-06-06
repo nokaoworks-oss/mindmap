@@ -72,6 +72,7 @@ export default function ColorPicker({ value, onChange, trigger, title, noFill }:
   const swatch = (c: string, key: string) => (
     <button
       key={key}
+      onMouseDown={(e) => e.preventDefault()} // textarea のフォーカス/選択を保つ
       onClick={() => pick(c)}
       title={c}
       className={`h-4 w-4 rounded-[2px] border ${value?.toLowerCase() === c.toLowerCase() ? "border-blue-600 ring-1 ring-blue-400" : "border-gray-300"}`}
@@ -90,6 +91,7 @@ export default function ColorPicker({ value, onChange, trigger, title, noFill }:
     <div ref={rootRef} className="relative flex-1">
       <button
         type="button"
+        onMouseDown={(e) => e.preventDefault()} // textarea の選択を保ったまま開く
         onClick={() => setOpen((v) => !v)}
         title={title}
         className="relative flex h-7 w-full cursor-pointer items-center justify-center rounded border border-gray-200 text-sm hover:bg-gray-50"
@@ -121,16 +123,16 @@ export default function ColorPicker({ value, onChange, trigger, title, noFill }:
           )}
 
           <div className="mt-2 flex items-center justify-between border-t border-gray-100 pt-2 text-sm">
-            <button onClick={eyedrop} className="flex items-center gap-1 rounded px-1 py-0.5 hover:bg-gray-100" title="スポイト">
+            <button onMouseDown={(e) => e.preventDefault()} onClick={eyedrop} className="flex items-center gap-1 rounded px-1 py-0.5 hover:bg-gray-100" title="スポイト">
               <span>🖍️</span>
             </button>
-            <button onClick={() => nativeRef.current?.click()} className="flex items-center gap-1 rounded px-1 py-0.5 hover:bg-gray-100">
+            <button onMouseDown={(e) => e.preventDefault()} onClick={() => nativeRef.current?.click()} className="flex items-center gap-1 rounded px-1 py-0.5 hover:bg-gray-100">
               <span className="inline-block h-4 w-4 rounded-full" style={{ background: "conic-gradient(red,orange,yellow,green,cyan,blue,magenta,red)" }} />
               その他の色
             </button>
           </div>
           {noFill && (
-            <button onClick={() => pick("transparent")} className="mt-1 flex w-full items-center gap-2 rounded px-1 py-1 text-sm hover:bg-gray-100">
+            <button onMouseDown={(e) => e.preventDefault()} onClick={() => pick("transparent")} className="mt-1 flex w-full items-center gap-2 rounded px-1 py-1 text-sm hover:bg-gray-100">
               <span className="inline-block h-4 w-4 rounded-full border border-gray-300 bg-[repeating-linear-gradient(45deg,#fff,#fff_3px,#ddd_3px,#ddd_6px)]" />
               塗りつぶしなし
             </button>

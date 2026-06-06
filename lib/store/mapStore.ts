@@ -70,6 +70,8 @@ interface MapState {
   setText: (id: string, text: string) => void;
   setTextTransient: (id: string, text: string) => void;
   applyRunStyle: (id: string, start: number, end: number, patch: Partial<Omit<TextRun, "text">>) => void;
+  setRichTransient: (id: string, text: string, runs: TextRun[]) => void; // 編集中(履歴なし)
+  commitRich: (id: string, text: string, runs: TextRun[]) => void;       // 確定(履歴あり)
   addChild: (parentId: string) => void;
   addSibling: (id: string) => void;
   pasteLines: (id: string, lines: string[]) => void;
@@ -194,6 +196,25 @@ export const useMapStore = create<MapState>((set, get) => {
       f.node.text = text;
       set({ doc: next, dirty: true });
     },
+
+    // contentEditable から来た text+runs を履歴なしで反映（入力中）
+    setRichTransient: (id, text, runs) => {
+      const next = clone(get().doc);
+      const f = findIn(next, id);
+      if (!f) return;
+      f.node.text = text;
+      setRuns(f.node, runs);
+      set({ doc: next, dirty: true });
+    },
+
+    // 確定（履歴あり）
+    commitRich: (id, text, runs) =>
+      commit((d) => {
+        const f = findIn(d, id);
+        if (!f) return;
+        f.node.text = text;
+        setRuns(f.node, runs);
+      }),
 
     // 文字範囲 [start,end) に部分スタイルを適用（リッチテキスト）
     applyRunStyle: (id, start, end, patch) => {

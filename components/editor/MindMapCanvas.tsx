@@ -7,6 +7,7 @@ import { getTheme } from "@/lib/editor/themes";
 import type { MindNode, NodeStyle } from "@/lib/editor/types";
 import { docRoots } from "@/lib/editor/types";
 import type { RemoteFocus, RemoteCursor } from "./EditorShell";
+import RichEditor from "./RichEditor";
 
 interface Viewport {
   tx: number;
@@ -208,8 +209,6 @@ export default function MindMapCanvas({
   const setSelection = useMapStore((s) => s.setSelection);
   const selectBoundary = useMapStore((s) => s.selectBoundary);
   const startEditing = useMapStore((s) => s.startEditing);
-  const setText = useMapStore((s) => s.setText);
-  const setTextTransient = useMapStore((s) => s.setTextTransient);
   const addChild = useMapStore((s) => s.addChild);
   const addSibling = useMapStore((s) => s.addSibling);
   const deleteNode = useMapStore((s) => s.deleteNode);
@@ -271,11 +270,6 @@ export default function MindMapCanvas({
   const calloutDrag = useRef<{ id: string; kind: CalloutDragKind; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; otipX: number; otipY: number; active: boolean } | null>(null);
   // inline editing of a summary / relation / callout label
   const [labelEdit, setLabelEdit] = useState<{ kind: "summary" | "relation" | "callout"; id: string; x: number; y: number; value: string } | null>(null);
-  // when true, the editing textarea's blur should NOT close edit mode (we're hopping to a new node)
-  const skipBlur = useRef(false);
-  // IME (日本語など) の変換確定前に setTextTransient を呼ぶと変換が壊れるので、
-  // compositionstart..compositionend の間は doc 同期をスキップする。
-  const imeComposing = useRef(false);
   // throttle for broadcasting our live cursor position (~50ms)
   const lastCursorSent = useRef(0);
 
@@ -1262,65 +1256,26 @@ export default function MindMapCanvas({
       })()}
 
       {editingNode ? (
-        // Uncontrolled textarea — browser owns the input value (IME / 日本語入力が
-        // 壊れないように `value` プロパティは設定しない)。各キーストロークで
-        // setTextTransient を呼んでストア側のテキストを更新する → layoutMindMap が
-        // 再計算され、editingNode.width / height がテキスト量に追従して拡大する
-        // → ここの style.width / height も追従し、ノードが視覚的に大きくなる。
-        // IME composition 中は setTextTransient をスキップ（変換確定後に1回だけ反映）。
-        <textarea
+        // contentEditable のリッチエディタ。編集要素自体がスタイルを持つため、入力中も
+        // 太字/斜体/下線/色が正しく見え、キャレットも一致する。IME/キャレット復元は RichEditor 内で処理。
+        <RichEditor
           key={editingNode.id}
-          autoFocus
-          defaultValue={editingNode.node.text}
-          onSelect={(e) => {
-            const t = e.currentTarget;
-            useMapStore.getState().setEditingSel(t.selectionStart !== t.selectionEnd ? { start: t.selectionStart, end: t.selectionEnd } : null);
-          }}
-          onCompositionStart={() => { imeComposing.current = true; }}
-          onCompositionEnd={(e) => {
-            imeComposing.current = false;
-            setTextTransient(editingNode.id, (e.currentTarget as HTMLTextAreaElement).value);
-          }}
-          onInput={(e) => {
-            if (imeComposing.current) return;
-            setTextTransient(editingNode.id, (e.currentTarget as HTMLTextAreaElement).value);
-          }}
-          onBlur={(e) => {
-            if (skipBlur.current) {
-              skipBlur.current = false;
-              return;
-            }
-            setText(editingNode.id, e.target.value);
-            startEditing(null);
-          }}
-          onKeyDown={(e) => {
-            // Enter => commit + new sibling; Tab => commit + new child. Both keep editing focus
-            // on the freshly created node so you can keep adding nodes by tapping the key.
-            if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
-              e.preventDefault();
-              setText(editingNode.id, (e.target as HTMLTextAreaElement).value);
-              skipBlur.current = true;
-              if (e.key === "Tab") addChild(editingNode.id);
-              else addSibling(editingNode.id);
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              setText(editingNode.id, (e.target as HTMLTextAreaElement).value);
-              startEditing(null);
-            }
-            e.stopPropagation();
-          }}
-          className="absolute z-10 resize-none overflow-hidden rounded-lg border-2 border-blue-500 px-2 py-1 text-left leading-tight outline-none"
+          node={editingNode.node}
+          className="absolute z-10 overflow-hidden rounded-lg border-2 border-blue-500 px-2 py-1 text-left leading-tight outline-none"
           style={{
             left: vp.tx + (editingNode.x - editingNode.width / 2) * vp.scale,
             top: vp.ty + (editingNode.y - editingNode.height / 2) * vp.scale,
-            width: editingNode.width * vp.scale,
-            height: editingNode.height * vp.scale,
+            minWidth: editingNode.width * vp.scale,
+            minHeight: editingNode.height * vp.scale,
             fontSize: resolvedStyle(editingNode, theme).fontSize * vp.scale,
             fontWeight: resolvedStyle(editingNode, theme).fontWeight,
-            fontFamily: fontFamily,
-            // edit directly "inside" the node: match its fill + text color so nothing doubles
+            fontFamily: editingNode.node.style?.fontFamily ?? fontFamily,
             background: resolvedStyle(editingNode, theme).background,
             color: resolvedStyle(editingNode, theme).color,
+            caretColor: resolvedStyle(editingNode, theme).color,
+            whiteSpace: "pre-wrap",
+            overflowWrap: "break-word",
+            boxSizing: "border-box",
           }}
         />
       ) : null}
