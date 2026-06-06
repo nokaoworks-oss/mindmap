@@ -1,5 +1,6 @@
-import type { MindNode, MindDoc, Boundary, Relation, Summary, LayoutType, MindTheme } from "./types";
+import type { MindNode, MindDoc, Boundary, Relation, Summary, LayoutType, MindTheme, TextRun } from "./types";
 import { getTheme } from "./themes";
+import { getRuns } from "./runs";
 
 export interface LaidOutNode {
   id: string;
@@ -60,6 +61,50 @@ function measureLine(text: string, fontSize: number, fontWeight: number): number
 }
 
 const WRAP_WIDTH = 520; // max text content width (px) before wrapping to a new line
+
+// node のベースフォント（runs 未指定文字や run.bold 未指定時の既定）。root は theme.rootStyle。
+function nodeBaseFont(node: MindNode): { fontSize: number; fontWeight: number } {
+  const isRoot = measureRootIds.has(node.id);
+  const base = measureTheme ? (isRoot ? measureTheme.rootStyle : measureTheme.nodeStyle) : null;
+  return {
+    fontSize: node.style?.fontSize ?? base?.fontSize ?? 15,
+    fontWeight: node.style?.fontWeight ?? base?.fontWeight ?? 400,
+  };
+}
+
+// 表示用セグメント（描画・計測共通）。run のスタイルを解決済みで保持。
+export interface RunSeg extends TextRun { w: number } // w = このセグメントの描画幅(px)
+
+// runs を「行(セグメント配列)」へ折り返す。per-run フォントで計測するので bold でも溢れない。
+// 改行 \n を尊重し、WRAP_WIDTH を超えたら文字単位で改行（CJK 想定。latin は単語境界優先）。
+export function wrapRuns(node: MindNode): RunSeg[][] {
+  const runs = getRuns(node);
+  const base = nodeBaseFont(node);
+  const iconW = node.icon ? base.fontSize * 1.4 : 0;
+  const lines: RunSeg[][] = [];
+  let cur: RunSeg[] = [];
+  let curW = 0;
+  const fwOf = (r: TextRun) => (r.bold ? 700 : base.fontWeight);
+
+  const pushChar = (r: TextRun, ch: string) => {
+    const fw = fwOf(r);
+    const cw = measureLine(ch, base.fontSize, fw);
+    const limit = WRAP_WIDTH - (lines.length === 0 ? iconW : 0);
+    if (ch === "\n") { lines.push(cur); cur = []; curW = 0; return; }
+    if (curW + cw > limit && cur.length) { lines.push(cur); cur = []; curW = 0; }
+    const last = cur[cur.length - 1];
+    if (last && !!last.bold === !!r.bold && !!last.italic === !!r.italic && !!last.underline === !!r.underline && !!last.strike === !!r.strike && (last.color ?? "") === (r.color ?? "")) {
+      last.text += ch; last.w += cw;
+    } else {
+      cur.push({ ...r, text: ch, w: cw });
+    }
+    curW += cw;
+  };
+
+  for (const r of runs) for (const ch of r.text) pushChar(r, ch);
+  lines.push(cur);
+  return lines.length ? lines : [[]];
+}
 
 // Wrap node text into display lines: honors explicit \n, then breaks long lines at WRAP_WIDTH.
 // Works for CJK (break anywhere) and latin (prefer breaking at spaces).
@@ -127,12 +172,23 @@ export function measureNode(node: MindNode): NodeContent {
   const fontWeight = node.style?.fontWeight ?? baseStyle?.fontWeight ?? 400;
   const lineH = Math.round(fontSize * 1.4);
   const iconW = node.icon ? fontSize * 1.4 : 0;
-  const lines = wrapNodeText(node);
-  const hasText = !(lines.length === 1 && lines[0].trim() === "");
+  let lines: string[];
   let textW = 0;
-  lines.forEach((ln, i) => {
-    textW = Math.max(textW, measureLine(ln || " ", fontSize, fontWeight) + (i === 0 ? iconW : 0));
-  });
+  if (node.runs?.length) {
+    // リッチテキスト: per-run フォントで折り返し・計測（bold でも溢れない）
+    const rlines = wrapRuns(node);
+    lines = rlines.map((segs) => segs.map((s) => s.text).join(""));
+    rlines.forEach((segs, i) => {
+      const w = segs.reduce((a, s) => a + s.w, 0) + (i === 0 ? iconW : 0);
+      textW = Math.max(textW, w);
+    });
+  } else {
+    lines = wrapNodeText(node);
+    lines.forEach((ln, i) => {
+      textW = Math.max(textW, measureLine(ln || " ", fontSize, fontWeight) + (i === 0 ? iconW : 0));
+    });
+  }
+  const hasText = !(lines.length === 1 && lines[0].trim() === "");
   let imgW = 0, imgH = 0;
   if (node.image && node.image.w > 0) {
     imgW = Math.min(IMG_MAX_W, node.image.w);

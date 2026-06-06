@@ -12,9 +12,21 @@ export interface NodeStyle {
   strike?: boolean;
 }
 
+// 部分スタイル(リッチテキスト)。runs を連結すると text と一致する不変条件を保つ。
+// 省略時は従来通りノード単位スタイルで均一描画。style は run > node > theme の優先順位。
+export interface TextRun {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  color?: string;
+}
+
 export interface MindNode {
   id: string;
   text: string;
+  runs?: TextRun[];
   note?: string;
   icon?: string;
   collapsed?: boolean;

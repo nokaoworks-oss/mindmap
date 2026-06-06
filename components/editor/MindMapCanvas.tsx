@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMapStore } from "@/lib/store/mapStore";
-import { layoutMindMap, computeBoundaryRects, computeRelationPaths, computeSummaryBraces, measureNode, type LaidOutNode } from "@/lib/editor/layout";
+import { layoutMindMap, computeBoundaryRects, computeRelationPaths, computeSummaryBraces, measureNode, wrapRuns, type LaidOutNode } from "@/lib/editor/layout";
 import { getTheme } from "@/lib/editor/themes";
 import type { MindNode, NodeStyle } from "@/lib/editor/types";
 import { docRoots } from "@/lib/editor/types";
@@ -874,7 +874,45 @@ export default function MindMapCanvas({
                     </g>
                   );
                 })()}
-                {editingId !== n.id && mc.hasText && (() => {
+                {/* リッチテキスト(部分スタイル): run ごとに tspan + 装飾線 */}
+                {editingId !== n.id && mc.hasText && n.node.runs?.length ? (() => {
+                  const textStartX = x + 16 + mc.cbW;
+                  const iconW = n.node.icon ? st.fontSize * 1.4 : 0;
+                  const rlines = wrapRuns(n.node);
+                  const line0CenterY = textCenterY - (rlines.length - 1) * st.fontSize * 0.7;
+                  const sw = Math.max(1, st.fontSize / 14);
+                  return rlines.map((segs, li) => {
+                    const cy = line0CenterY + li * st.fontSize * 1.4;
+                    let sx = textStartX + (li === 0 ? iconW : 0);
+                    return (
+                      <g key={`rl${li}`}>
+                        <text x={textStartX} y={cy} textAnchor="start" dominantBaseline="central" fontFamily={n.node.style?.fontFamily ?? fontFamily} fontSize={st.fontSize}>
+                          {li === 0 && n.node.icon ? <tspan>{n.node.icon + " "}</tspan> : null}
+                          {segs.map((s, si) => (
+                            <tspan key={si} fontWeight={s.bold ? 700 : st.fontWeight} fontStyle={s.italic ? "italic" : undefined} fill={s.color ?? st.color}>
+                              {s.text || " "}
+                            </tspan>
+                          ))}
+                        </text>
+                        {segs.map((s, si) => {
+                          const segX = sx;
+                          sx += s.w;
+                          if (!s.underline && !s.strike) return null;
+                          const col = s.color ?? st.color;
+                          return (
+                            <g key={`d${si}`}>
+                              {s.underline && <line x1={segX} y1={cy + st.fontSize * 0.55} x2={segX + s.w} y2={cy + st.fontSize * 0.55} stroke={col} strokeWidth={sw} />}
+                              {s.strike && <line x1={segX} y1={cy} x2={segX + s.w} y2={cy} stroke={col} strokeWidth={sw} />}
+                            </g>
+                          );
+                        })}
+                      </g>
+                    );
+                  });
+                })() : null}
+
+                {/* プレーン(ノード単位スタイル)テキスト */}
+                {editingId !== n.id && mc.hasText && !n.node.runs?.length && (() => {
                   // 中央左揃え: vertically centered (textCenterY), horizontally left-aligned at the
                   // node's left padding (PADDING_X = 16), shifted right past the checkbox (cbW).
                   const textStartX = x + 16 + mc.cbW;
@@ -900,8 +938,8 @@ export default function MindMapCanvas({
                   );
                 })()}
 
-                {/* 下線 / 取り消し線: SVG の text-decoration は baseline 依存で位置がずれるため、各行に明示的に線を描く */}
-                {editingId !== n.id && mc.hasText && (n.node.style?.underline || n.node.style?.strike) && (() => {
+                {/* プレーン: ノード単位の下線 / 取り消し線（各行に明示線） */}
+                {editingId !== n.id && mc.hasText && !n.node.runs?.length && (n.node.style?.underline || n.node.style?.strike) && (() => {
                   const lineStartX = n.x - n.width / 2 + 16 + mc.cbW;
                   const w = mc.textW;
                   const sw = Math.max(1, st.fontSize / 14);
@@ -1234,6 +1272,10 @@ export default function MindMapCanvas({
           key={editingNode.id}
           autoFocus
           defaultValue={editingNode.node.text}
+          onSelect={(e) => {
+            const t = e.currentTarget;
+            useMapStore.getState().setEditingSel(t.selectionStart !== t.selectionEnd ? { start: t.selectionStart, end: t.selectionEnd } : null);
+          }}
           onCompositionStart={() => { imeComposing.current = true; }}
           onCompositionEnd={(e) => {
             imeComposing.current = false;

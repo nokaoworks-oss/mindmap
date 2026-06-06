@@ -1,6 +1,13 @@
 import { create } from "zustand";
-import type { MindDoc, MindNode, NodeStyle, MindTheme, LayoutType, Callout } from "@/lib/editor/types";
+import type { MindDoc, MindNode, NodeStyle, MindTheme, LayoutType, Callout, TextRun } from "@/lib/editor/types";
 import { createNode, createEmptyDoc, createId, docRoots } from "@/lib/editor/types";
+import { getRuns, remapRuns, applyStyle } from "@/lib/editor/runs";
+
+// runs を node に反映（プレーンに戻ったら runs を削除して後方互換に保つ）
+function setRuns(node: MindNode, runs: TextRun[] | undefined) {
+  if (runs && runs.some((r) => r.bold || r.italic || r.underline || r.strike || r.color)) node.runs = runs;
+  else delete node.runs;
+}
 
 interface FoundNode {
   node: MindNode;
@@ -48,10 +55,12 @@ interface MapState {
   calloutSelectedId: string | null;
   linkingFrom: string | null; // active 関連線 source while drawing a relation; "" = waiting for source
   editingId: string | null;
+  editingSel: { start: number; end: number } | null; // 編集中 textarea の選択範囲（部分スタイル用）
   past: MindDoc[];
   future: MindDoc[];
   dirty: boolean;
 
+  setEditingSel: (sel: { start: number; end: number } | null) => void;
   setTitle: (title: string) => void;
   setDoc: (doc: MindDoc, markClean?: boolean) => void;
   select: (id: string | null, additive?: boolean) => void;
@@ -60,6 +69,7 @@ interface MapState {
   startEditing: (id: string | null) => void;
   setText: (id: string, text: string) => void;
   setTextTransient: (id: string, text: string) => void;
+  applyRunStyle: (id: string, start: number, end: number, patch: Partial<Omit<TextRun, "text">>) => void;
   addChild: (parentId: string) => void;
   addSibling: (id: string) => void;
   pasteLines: (id: string, lines: string[]) => void;
@@ -136,10 +146,12 @@ export const useMapStore = create<MapState>((set, get) => {
     calloutSelectedId: null,
     linkingFrom: null,
     editingId: null,
+    editingSel: null,
     past: [],
     future: [],
     dirty: false,
 
+    setEditingSel: (sel) => set({ editingSel: sel }),
     setTitle: (title) => set({ title, dirty: true }),
     setDoc: (doc, markClean = true) =>
       set({ doc, past: [], future: [], selectedIds: [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null, editingId: null, dirty: !markClean }),
@@ -162,12 +174,14 @@ export const useMapStore = create<MapState>((set, get) => {
     selectBoundary: (id) => set({ boundarySelectedId: id, selectedIds: [], relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null, editingId: null }),
     selectRelation: (id) => set({ relationSelectedId: id, selectedIds: [], boundarySelectedId: null, summarySelectedId: null, calloutSelectedId: null, editingId: null }),
     selectSummary: (id) => set({ summarySelectedId: id, selectedIds: [], boundarySelectedId: null, relationSelectedId: null, calloutSelectedId: null, editingId: null }),
-    startEditing: (id) => set({ editingId: id, selectedIds: id ? [id] : [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null }),
+    startEditing: (id) => set({ editingId: id, editingSel: null, selectedIds: id ? [id] : [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null }),
 
     setText: (id, text) =>
       commit((d) => {
         const f = findIn(d, id);
-        if (f) f.node.text = text;
+        if (!f) return;
+        setRuns(f.node, remapRuns(getRuns(f.node), f.node.text, text));
+        f.node.text = text;
       }),
 
     // 編集中のキー入力ごとに layout / ノードサイズを追従させたい時に使う。
@@ -176,8 +190,18 @@ export const useMapStore = create<MapState>((set, get) => {
       const next = clone(get().doc);
       const f = findIn(next, id);
       if (!f) return;
+      setRuns(f.node, remapRuns(getRuns(f.node), f.node.text, text));
       f.node.text = text;
       set({ doc: next, dirty: true });
+    },
+
+    // 文字範囲 [start,end) に部分スタイルを適用（リッチテキスト）
+    applyRunStyle: (id, start, end, patch) => {
+      commit((d) => {
+        const f = findIn(d, id);
+        if (!f) return;
+        setRuns(f.node, applyStyle(f.node, start, end, patch));
+      });
     },
 
     addChild: (parentId) => {
@@ -226,6 +250,7 @@ export const useMapStore = create<MapState>((set, get) => {
         const f = findIn(d, id);
         if (!f) return;
         f.node.text = clean[0]; // first line replaces the selected node's text
+        delete f.node.runs; // 貼り付けでテキスト置換 → 部分スタイルは破棄
         const rest = clean.slice(1);
         if (!rest.length) return;
         if (f.parent) {
@@ -469,7 +494,9 @@ export const useMapStore = create<MapState>((set, get) => {
         const f = findIn(d, id);
         if (!f) return;
         const cur = f.node.text ?? "";
-        f.node.text = cur.startsWith(icon) ? cur : icon + cur;
+        const next = cur.startsWith(icon) ? cur : icon + cur;
+        setRuns(f.node, remapRuns(getRuns(f.node), cur, next));
+        f.node.text = next;
       }),
 
     // チェックボックスの有無を切り替え（なし→未チェックで追加 / あり→削除）。

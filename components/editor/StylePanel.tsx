@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useMapStore } from "@/lib/store/mapStore";
+import { getRuns } from "@/lib/editor/runs";
 import ColorPicker from "./ColorPicker";
 import type { MindDoc, MindNode, NodeStyle } from "@/lib/editor/types";
 import { docRoots } from "@/lib/editor/types";
@@ -245,6 +246,9 @@ export default function StylePanel() {
   const toggleCheckbox = useMapStore((s) => s.toggleCheckbox);
   const setNodeImage = useMapStore((s) => s.setNodeImage);
   const setNodeUrl = useMapStore((s) => s.setNodeUrl);
+  const editingId = useMapStore((s) => s.editingId);
+  const editingSel = useMapStore((s) => s.editingSel);
+  const applyRunStyle = useMapStore((s) => s.applyRunStyle);
 
   const onPickImage = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -325,26 +329,48 @@ export default function StylePanel() {
         </select>
       </div>
 
-      {/* 文字スタイル: 太字 / 斜体 / 下線 / 取り消し線 */}
-      <div className="mt-2 flex gap-1">
-        {([
-          { key: "B", active: (st.fontWeight ?? 400) >= 600, cls: "font-bold", toggle: () => apply({ fontWeight: (st.fontWeight ?? 400) >= 600 ? 400 : 700 }) },
-          { key: "I", active: !!st.italic, cls: "italic", toggle: () => apply({ italic: !st.italic }) },
-          { key: "U", active: !!st.underline, cls: "underline", toggle: () => apply({ underline: !st.underline }) },
-          { key: "S", active: !!st.strike, cls: "line-through", toggle: () => apply({ strike: !st.strike }) },
-        ] as const).map((b) => (
-          <button
-            key={b.key}
-            onClick={b.toggle}
-            className={`h-7 flex-1 rounded border text-sm ${b.cls} ${b.active ? "border-blue-500 bg-blue-50 text-blue-700" : "border-gray-200 text-gray-700 hover:bg-gray-50"}`}
-          >
-            {b.key}
-          </button>
-        ))}
-        {/* A = 文字色 / 🖊 = 背景色（パレットポップオーバー） */}
-        <ColorPicker value={color} onChange={(v) => apply({ color: v })} trigger="A" title="文字色" />
-        <ColorPicker value={bg} onChange={(v) => apply({ background: v })} trigger="🖊" title="背景色（塗り）" noFill />
-      </div>
+      {/* 文字スタイル: 太字 / 斜体 / 下線 / 取り消し線。
+          編集中に文字を選択していれば「選択範囲のみ」に適用（部分スタイル）、なければノード全体。 */}
+      {(() => {
+        const sel = editingId && editingSel ? editingSel : null;
+        // 選択開始位置の run 値（トグル判定用）
+        const runValAt = (k: "bold" | "italic" | "underline" | "strike"): boolean => {
+          if (!editingId) return false;
+          const en = findInDoc(doc, editingId);
+          if (!en) return false;
+          const runs = getRuns(en);
+          let pos = 0;
+          for (const r of runs) { if (sel!.start < pos + r.text.length) return !!r[k]; pos += r.text.length; }
+          return false;
+        };
+        const BTN = [
+          { key: "B", k: "bold" as const, cls: "font-bold", nodeActive: (st.fontWeight ?? 400) >= 600, nodeApply: () => apply({ fontWeight: (st.fontWeight ?? 400) >= 600 ? 400 : 700 }) },
+          { key: "I", k: "italic" as const, cls: "italic", nodeActive: !!st.italic, nodeApply: () => apply({ italic: !st.italic }) },
+          { key: "U", k: "underline" as const, cls: "underline", nodeActive: !!st.underline, nodeApply: () => apply({ underline: !st.underline }) },
+          { key: "S", k: "strike" as const, cls: "line-through", nodeActive: !!st.strike, nodeApply: () => apply({ strike: !st.strike }) },
+        ];
+        return (
+          <div className="mt-2 flex gap-1">
+            {BTN.map((b) => (
+              <button
+                key={b.key}
+                // textarea のフォーカス/選択を保つため blur させない
+                onMouseDown={(e) => { if (sel) e.preventDefault(); }}
+                onClick={() => {
+                  if (sel) applyRunStyle(editingId!, sel.start, sel.end, { [b.k]: !runValAt(b.k) });
+                  else b.nodeApply();
+                }}
+                className={`h-7 flex-1 rounded border text-sm ${b.cls} ${!sel && b.nodeActive ? "border-blue-500 bg-blue-50 text-blue-700" : "border-gray-200 text-gray-700 hover:bg-gray-50"}`}
+              >
+                {b.key}
+              </button>
+            ))}
+            {/* A = 文字色（選択中は選択範囲へ）/ 🖊 = 背景色（ノード全体） */}
+            <ColorPicker value={color} onChange={(v) => (sel ? applyRunStyle(editingId!, sel.start, sel.end, { color: v }) : apply({ color: v }))} trigger="A" title="文字色" />
+            <ColorPicker value={bg} onChange={(v) => apply({ background: v })} trigger="🖊" title="背景色（塗り）" noFill />
+          </div>
+        );
+      })()}
 
       <div className="mt-3">
         <button
