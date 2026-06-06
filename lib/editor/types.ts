@@ -7,6 +7,9 @@ export interface NodeStyle {
   fontWeight?: number;
   shape?: "rounded" | "rect" | "pill" | "underline";
   fontFamily?: string;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
 }
 
 export interface MindNode {
@@ -20,6 +23,7 @@ export interface MindNode {
   layout?: LayoutType; // overrides layout for this node's subtree
   offset?: { dx: number; dy: number }; // manual drag offset applied to this node's whole subtree
   image?: { src: string; w: number; h: number }; // embedded image (data URL) shown above the text
+  url?: string; // 外部リンク URL。設定するとノード右側に🔗アイコン表示、クリックで新規タブで開く
   children: MindNode[];
 }
 

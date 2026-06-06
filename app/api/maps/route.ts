@@ -13,6 +13,7 @@ export async function GET() {
   const { data, error } = await supabase
     .from("mindmaps")
     .select("id, title, updated_at, thumbnail_url")
+    .eq("owner_id", user.id)
     .order("updated_at", { ascending: false });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 

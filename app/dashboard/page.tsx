@@ -25,6 +25,7 @@ export default async function DashboardPage() {
     supabase
       .from("mindmaps")
       .select("id, title, created_at, updated_at, thumbnail_url, tags, public_token")
+      .eq("owner_id", user.id)
       .order("updated_at", { ascending: false }),
     supabase.from("profiles").select("display_name").eq("id", user.id).maybeSingle(),
   ]);

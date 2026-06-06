@@ -348,7 +348,7 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
         <div className="relative flex shrink-0">
           <button
             onClick={() => setPanelOpen((v) => !v)}
-            className="absolute left-0 top-1/2 z-10 -translate-x-full -translate-y-1/2 rounded-l-md border border-r-0 border-black/10 bg-white px-1 py-3 text-gray-500 shadow-sm hover:bg-gray-50"
+            className="absolute left-0 top-3 z-40 -translate-x-full rounded-l-md border border-r-0 border-black/10 bg-white px-1 py-3 text-gray-500 shadow-sm hover:bg-gray-50"
             title={panelOpen ? "サイドバーを閉じる" : "サイドバーを開く"}
             aria-label={panelOpen ? "サイドバーを閉じる" : "サイドバーを開く"}
           >

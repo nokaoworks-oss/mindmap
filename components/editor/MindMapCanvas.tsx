@@ -98,6 +98,90 @@ function calloutShape(x: number, y: number, w: number, h: number, tipX: number, 
 }
 
 
+// Custom gray scrollbar (track + draggable thumb). Two instances: horizontal at bottom, vertical at right.
+function Scrollbars({
+  bounds,
+  vp,
+  setVp,
+  viewSize,
+}: {
+  bounds: { minX: number; maxX: number; minY: number; maxY: number };
+  vp: Viewport;
+  setVp: (fn: (v: Viewport) => Viewport) => void;
+  viewSize: { w: number; h: number };
+}) {
+  const PAD = 100;
+  const minCX = bounds.minX - PAD, maxCX = bounds.maxX + PAD;
+  const minCY = bounds.minY - PAD, maxCY = bounds.maxY + PAD;
+  const rangeX = maxCX - minCX, rangeY = maxCY - minCY;
+  const centerX = (viewSize.w / 2 - vp.tx) / vp.scale;
+  const centerY = (viewSize.h / 2 - vp.ty) / vp.scale;
+  const tx = Math.max(0, Math.min(1, (centerX - minCX) / rangeX));
+  const ty = Math.max(0, Math.min(1, (centerY - minCY) / rangeY));
+
+  const VBAR = 10, HBAR = 10; // bar thickness px
+  const V_TOP = 52; // 縦トラックの上部インセット（トグルボタンを避けて短く）
+  const trackW = Math.max(0, viewSize.w - VBAR - 4);
+  const trackH = Math.max(0, viewSize.h - V_TOP - HBAR - 4);
+  // thumb size proportional to viewport/content ratio (min 30)
+  const visibleFracX = rangeX > 0 ? Math.min(1, viewSize.w / vp.scale / rangeX) : 1;
+  const visibleFracY = rangeY > 0 ? Math.min(1, viewSize.h / vp.scale / rangeY) : 1;
+  const thumbW = 30; // 固定長
+  const thumbH = 30;
+  const thumbX = (trackW - thumbW) * tx;
+  const thumbY = (trackH - thumbH) * ty;
+  void visibleFracX; void visibleFracY;
+
+  const dragH = useRef<{ startClientX: number; startTx: number } | null>(null);
+  const dragV = useRef<{ startClientY: number; startTy: number } | null>(null);
+
+  if (viewSize.w < 50 || viewSize.h < 50) return null;
+  return (
+    <>
+      {/* horizontal track at bottom (track はクリック透過, thumb のみ操作可) */}
+      <div className="pointer-events-none absolute bottom-0 left-0 z-20 bg-gray-100/80" style={{ height: HBAR, width: trackW + 2 }}>
+        <div
+          onPointerDown={(e) => {
+            (e.currentTarget as Element).setPointerCapture(e.pointerId);
+            dragH.current = { startClientX: e.clientX, startTx: tx };
+            e.stopPropagation();
+          }}
+          onPointerMove={(e) => {
+            if (!dragH.current || trackW <= thumbW) return;
+            const dx = e.clientX - dragH.current.startClientX;
+            const newTx = Math.max(0, Math.min(1, dragH.current.startTx + dx / (trackW - thumbW)));
+            const newCX = minCX + newTx * rangeX;
+            setVp((v) => ({ ...v, tx: viewSize.w / 2 - newCX * v.scale }));
+          }}
+          onPointerUp={() => { dragH.current = null; }}
+          className="pointer-events-auto absolute top-1 cursor-grab touch-none rounded-full bg-gray-400 hover:bg-gray-500 active:cursor-grabbing"
+          style={{ height: HBAR - 4, width: thumbW, left: thumbX + 1 }}
+        />
+      </div>
+      {/* vertical track at right (track はクリック透過, thumb のみ操作可) */}
+      <div className="pointer-events-none absolute right-0 z-20 bg-gray-100/80" style={{ top: V_TOP, width: VBAR, height: trackH + 2 }}>
+        <div
+          onPointerDown={(e) => {
+            (e.currentTarget as Element).setPointerCapture(e.pointerId);
+            dragV.current = { startClientY: e.clientY, startTy: ty };
+            e.stopPropagation();
+          }}
+          onPointerMove={(e) => {
+            if (!dragV.current || trackH <= thumbH) return;
+            const dy = e.clientY - dragV.current.startClientY;
+            const newTy = Math.max(0, Math.min(1, dragV.current.startTy + dy / (trackH - thumbH)));
+            const newCY = minCY + newTy * rangeY;
+            setVp((v) => ({ ...v, ty: viewSize.h / 2 - newCY * v.scale }));
+          }}
+          onPointerUp={() => { dragV.current = null; }}
+          className="pointer-events-auto absolute left-1 cursor-grab touch-none rounded-full bg-gray-400 hover:bg-gray-500 active:cursor-grabbing"
+          style={{ width: VBAR - 4, height: thumbH, top: thumbY + 1 }}
+        />
+      </div>
+    </>
+  );
+}
+
 export default function MindMapCanvas({
   remoteFoci = [],
   remoteCursors = [],
@@ -164,6 +248,7 @@ export default function MindMapCanvas({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [vp, setVp] = useState<Viewport>({ tx: 0, ty: 0, scale: 1 });
+  const [viewSize, setViewSize] = useState({ w: 0, h: 0 });
   const vpRef = useRef(vp);
   const nodesRef = useRef(nodes);
 
@@ -226,6 +311,7 @@ export default function MindMapCanvas({
     const el = containerRef.current;
     if (!el) return;
     const tryFit = () => {
+      setViewSize({ w: el.clientWidth, h: el.clientHeight });
       if (!fittedRef.current && el.clientWidth > 0 && el.clientHeight > 0 && nodesRef.current.length) {
         fittedRef.current = true;
         fit();
@@ -614,6 +700,9 @@ export default function MindMapCanvas({
   //  - text while a node is selected => split lines into multiple nodes
   useEffect(() => {
     const handler = (e: ClipboardEvent) => {
+      // input/textarea/contenteditable にフォーカスがある時はブラウザ標準の貼り付けに任せる
+      const tgt = e.target as HTMLElement | null;
+      if (tgt && (tgt.tagName === "INPUT" || tgt.tagName === "TEXTAREA" || tgt.isContentEditable)) return;
       const st = useMapStore.getState();
       const cd = e.clipboardData;
       if (!cd) return;
@@ -796,9 +885,10 @@ export default function MindMapCanvas({
                       y={textCenterY}
                       textAnchor="start"
                       dominantBaseline="central"
-                      fontFamily={fontFamily}
+                      fontFamily={n.node.style?.fontFamily ?? fontFamily}
                       fontSize={st.fontSize}
                       fontWeight={st.fontWeight}
+                      fontStyle={n.node.style?.italic ? "italic" : undefined}
                       fill={st.color}
                     >
                       {lines.map((ln, i) => (
@@ -809,6 +899,56 @@ export default function MindMapCanvas({
                     </text>
                   );
                 })()}
+
+                {/* 下線 / 取り消し線: SVG の text-decoration は baseline 依存で位置がずれるため、各行に明示的に線を描く */}
+                {editingId !== n.id && mc.hasText && (n.node.style?.underline || n.node.style?.strike) && (() => {
+                  const lineStartX = n.x - n.width / 2 + 16 + mc.cbW;
+                  const w = mc.textW;
+                  const sw = Math.max(1, st.fontSize / 14);
+                  const line0CenterY = textCenterY - (lines.length - 1) * st.fontSize * 0.7;
+                  return lines.map((_, i) => {
+                    const cy = line0CenterY + i * st.fontSize * 1.4;
+                    return (
+                      <g key={`dec-${i}`}>
+                        {n.node.style?.underline && (
+                          <line x1={lineStartX} y1={cy + st.fontSize * 0.55} x2={lineStartX + w} y2={cy + st.fontSize * 0.55} stroke={st.color} strokeWidth={sw} />
+                        )}
+                        {n.node.style?.strike && (
+                          <line x1={lineStartX} y1={cy} x2={lineStartX + w} y2={cy} stroke={st.color} strokeWidth={sw} />
+                        )}
+                      </g>
+                    );
+                  });
+                })()}
+
+                {n.node.url ? (() => {
+                  // ノード右上の枠の外に小さな丸を置き、中に SVG リンク記号を描画（テキストと被らない）
+                  // 右上角の枠線上に重ねる（テキストには被らず、枠と重なる位置）
+                  const ux = n.x + n.width / 2;
+                  const uy = n.y - n.height / 2;
+                  const url = n.node.url;
+                  return (
+                    <g
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        const safe = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+                        window.open(safe, "_blank", "noopener,noreferrer");
+                      }}
+                      style={{ cursor: "pointer" }}
+                    >
+                      <title>{url}</title>
+                      <circle cx={ux} cy={uy} r={7} fill="#ffffff" stroke="#3b82f6" strokeWidth={1.5} />
+                      {/* simple link glyph: two diagonal chain segments */}
+                      <path
+                        d={`M${ux - 2.5},${uy + 1} l-1.5,-1.5 a2,2 0 0 1 0,-2.8 l1.5,-1.5 M${ux + 2.5},${uy - 1} l1.5,1.5 a2,2 0 0 1 0,2.8 l-1.5,1.5 M${ux - 2},${uy + 0.5} l4,-1`}
+                        fill="none"
+                        stroke="#3b82f6"
+                        strokeWidth={1.2}
+                        strokeLinecap="round"
+                      />
+                    </g>
+                  );
+                })() : null}
 
                 {n.node.children.length > 0 ? (() => {
                   const tcx = n.toggleAtBottom ? n.x : n.x + n.width / 2 + 10;
@@ -1161,6 +1301,10 @@ export default function MindMapCanvas({
           </span>
         </div>
       ))}
+
+      {/* gray scrollbars (track + draggable thumb) — bottom horizontal, right vertical */}
+      <Scrollbars bounds={bounds} vp={vp} setVp={setVp} viewSize={viewSize} />
+
 
       <div className="absolute bottom-4 right-4 flex gap-1 rounded-lg bg-white/90 p-1 shadow">
         <button className="h-8 w-8 rounded text-lg hover:bg-gray-100" onClick={() => setVp((v) => ({ ...v, scale: Math.min(3, v.scale * 1.1) }))} title="Zoom in">

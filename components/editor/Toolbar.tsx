@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { useMapStore } from "@/lib/store/mapStore";
 import { exportJSON, exportPNG, exportPDF, importJSON } from "@/lib/editor/export";
-import { THEMES, getTheme, DEFAULT_THEME } from "@/lib/editor/themes";
+import { THEMES, getTheme } from "@/lib/editor/themes";
 import type { LayoutType } from "@/lib/editor/types";
 import { useUserPlan } from "@/lib/hooks/useUserPlan";
 import { canExport } from "@/lib/plans";
@@ -95,10 +95,7 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
   const cloudMapId = useMapStore((s) => s.cloudMapId);
   const { plan, authenticated } = useUserPlan();
   const planLimited = authenticated; // only enforce paywall once we know the user
-  const themeAllowed = (id: string) => {
-    if (!planLimited || plan.themes === "all") return true;
-    return THEMES.find((t) => t.id === id)?.free === true;
-  };
+  // テーマはプラン関係なく全員利用可（🔒なし）
   const blockedExport = (fmt: "png" | "pdf" | "json") => planLimited && !canExport(plan, fmt);
   const proPrompt = (label: string) => {
     if (confirm(`「${label}」は Pro プランの機能です。アップグレードページを開きますか？`)) {
@@ -246,22 +243,14 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
         <select
           value={themeId}
           onChange={(e) => {
-            const id = e.target.value;
-            if (!themeAllowed(id)) {
-              proPrompt(`「${THEMES.find((t) => t.id === id)?.name}」テーマ`);
-              // revert to a free theme
-              const fallback = THEMES.find((t) => t.free) ?? DEFAULT_THEME;
-              setTheme(fallback);
-              return;
-            }
-            const t = THEMES.find((th) => th.id === id);
+            const t = THEMES.find((th) => th.id === e.target.value);
             if (t) setTheme(t);
           }}
           className="rounded border border-gray-200 bg-white px-2 py-1 text-sm"
         >
           {THEMES.map((t) => (
             <option key={t.id} value={t.id}>
-              {t.name}{!themeAllowed(t.id) ? " 🔒" : ""}
+              {t.name}
             </option>
           ))}
         </select>

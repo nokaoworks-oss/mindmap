@@ -1,4 +1,5 @@
-import type { MindNode, MindDoc, Boundary, Relation, Summary, LayoutType } from "./types";
+import type { MindNode, MindDoc, Boundary, Relation, Summary, LayoutType, MindTheme } from "./types";
+import { getTheme } from "./themes";
 
 export interface LaidOutNode {
   id: string;
@@ -34,18 +35,22 @@ const PADDING_Y = 9;
 const MIN_WIDTH = 60;
 const MAX_WIDTH = 760;
 const H_LEVEL_GAP = 36;
-const H_TREE_LEVEL_GAP = 50; // ツリーマップ(横)の親中央→子左端の水平コネクタ幅（固定。親ノード幅に依存しない）
+const H_TREE_LEVEL_GAP = 50; // 横ツリーの spine→子 near edge の固定水平距離
+const TREE_SPINE_OFFSET = 16; // 親の near 端から spine 縦線までのオフセット（左端起点）
 const V_LEVEL_GAP = 44;
 
 // Measure text width with a real canvas so CJK / mixed strings size correctly (the old
 // char-count heuristic underestimated wide glyphs, causing text to spill out of the node).
 let measureCtx: CanvasRenderingContext2D | null | undefined;
+// 実描画と同じフォントで計測しないと幅がずれて文字が枠から溢れる。layoutMindMap で doc のフォントを設定。
+const DEFAULT_MEASURE_FONT = 'system-ui, -apple-system, "Segoe UI", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif';
+let measureFontFamily = DEFAULT_MEASURE_FONT;
 function measureLine(text: string, fontSize: number, fontWeight: number): number {
   if (measureCtx === undefined) {
     measureCtx = typeof document !== "undefined" ? document.createElement("canvas").getContext("2d") : null;
   }
   if (measureCtx) {
-    measureCtx.font = `${fontWeight} ${fontSize}px system-ui, -apple-system, "Segoe UI", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif`;
+    measureCtx.font = `${fontWeight} ${fontSize}px ${measureFontFamily}`;
     return measureCtx.measureText(text).width;
   }
   // SSR fallback: assume ~1.0em per CJK char, ~0.55em otherwise
@@ -108,14 +113,18 @@ export interface NodeContent {
   fontSize: number;
   fontWeight: number;
   cbW: number; // reserved width for an interactive checkbox at the node's left (0 if none)
+  textW: number; // 計測したテキスト最大幅（下線/取り消し線の描画に使用）
 }
 
 const CHECKBOX_GAP = 6; // gap between checkbox and text
 
 // Single source of truth for a node's content layout (image on top + wrapped text below).
 export function measureNode(node: MindNode): NodeContent {
-  const fontSize = node.style?.fontSize ?? 15;
-  const fontWeight = node.style?.fontWeight ?? 400;
+  // root は theme.rootStyle(太字・大きめ)で描画されるため、計測も同じ font を使わないと幅不足になる。
+  const isRoot = measureRootIds.has(node.id);
+  const baseStyle = measureTheme ? (isRoot ? measureTheme.rootStyle : measureTheme.nodeStyle) : null;
+  const fontSize = node.style?.fontSize ?? baseStyle?.fontSize ?? 15;
+  const fontWeight = node.style?.fontWeight ?? baseStyle?.fontWeight ?? 400;
   const lineH = Math.round(fontSize * 1.4);
   const iconW = node.icon ? fontSize * 1.4 : 0;
   const lines = wrapNodeText(node);
@@ -136,7 +145,7 @@ export function measureNode(node: MindNode): NodeContent {
   const gap = imgH && textH ? IMG_TEXT_GAP : 0;
   const inner = imgH + gap + textH;
   const height = (inner > 0 ? inner : lineH) + PADDING_Y * 2;
-  return { width, height, imgW, imgH, lines, hasText, lineH, fontSize, fontWeight, cbW };
+  return { width, height, imgW, imgH, lines, hasText, lineH, fontSize, fontWeight, cbW, textW };
 }
 
 export function estimateNodeSize(node: MindNode): { width: number; height: number } {
@@ -292,14 +301,30 @@ function layoutDirectional(
   const crossExtents = childLayouts.map(({ bounds }) =>
     orient === "h" ? bounds.maxY - bounds.minY : bounds.maxX - bounds.minX
   );
-  // 枠で囲む clearance: add BOUNDARY_SPACING ONLY at a boundary EDGE — i.e. between two adjacent
-  // children whose boundary membership differs. Children INSIDE the same boundary keep their
-  // normal gap (the frame stays tight), and non-boundaried siblings are untouched. gaps[i] is the
-  // gap placed AFTER child i.
-  const sigs = childLayouts.map(({ sub }) => subtreeBoundarySig(sub));
-  const gaps = childLayouts.map((_, i) =>
-    slotGap + (i + 1 < sigs.length && sigs[i] !== sigs[i + 1] ? BOUNDARY_SPACING : 0)
-  );
+  // 兄弟間は基本 slotGap。枠の縁(メンバーシップが変わる隙間)だけ、枠線(BOUNDARY_PAD)が
+  // 隣ノードに被らないようクリアランスを加算する。内側は slotGap のまま均等。
+  const idSets = childLayouts.map(({ sub }) => subtreeBoundaryIds(sub));
+  const EDGE_CLEAR = 4; // 枠線と隣（枠線 or ノード）の目標すき間（実値）
+  const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((x) => b.has(x));
+  const parentBoundaried = nodeBoundaryKey.has(rootData.id);
+  // 先頭子の「自身の」枠だけが親の真下に張り出す。子孫の枠(idSets=subtree)は無関係なので node 単位で判定。
+  const firstChildId = childLayouts[0]?.child.id;
+  const firstChildKey = firstChildId ? nodeBoundaryKey.get(firstChildId) : undefined;
+  const firstChildBoundaried = !!firstChildKey;
+  const firstChildLabeled = firstChildKey ? firstChildKey.split(",").some((id) => boundaryLabeled.has(id)) : false;
+  const gaps = childLayouts.map((_, i) => {
+    if (i + 1 >= idSets.length) return slotGap;
+    const a = idSets[i], b = idSets[i + 1];
+    if (sameSet(a, b)) return slotGap;
+    // この隙間に張り出す枠線の数（両側が別々の枠なら 2、片側だけなら 1）
+    const frames = (a.size ? 1 : 0) + (b.size ? 1 : 0);
+    // orient h(縦積み)では、下側(b)で新たに始まる枠がラベル付きなら、上に伸びるラベル分を確保
+    let labelExtra = 0;
+    if (orient === "h") {
+      for (const bid of b) if (!a.has(bid) && boundaryLabeled.has(bid)) labelExtra = BOUNDARY_LABEL_H;
+    }
+    return frames * BOUNDARY_PAD + EDGE_CLEAR + labelExtra;
+  });
   const totalCross = crossExtents.reduce((a, b) => a + b, 0) + gaps.slice(0, -1).reduce((a, b) => a + b, 0);
   // "start": stack the children block starting at the parent's NEAR edge (bottom edge for a
   // horizontal tree, right edge for a vertical tree) so every child sits BELOW / AFTER the parent.
@@ -308,12 +333,26 @@ function layoutDirectional(
   // which left the first child level with the parent and produced an ugly side-branch.)
   // "center": center the whole block on the parent (mindmap / org chart style).
   let crossCursor = align === "start" ? (orient === "h" ? rootSize.height : rootSize.width) / 2 : -totalCross / 2;
-  // 横ツリー: 親下端→先頭子上端のクロス距離を、子同士の間隔(slotGap)と揃える。
-  if (horizTree) crossCursor += slotGap;
+  // 横ツリー: 親下端→先頭子上端のクロス距離。基本 slotGap。親 or 先頭子が枠を持つ場合は
+  // 親枠の下端と子枠の上端が重ならないよう枠線(BOUNDARY_PAD)分を加える。
+  if (horizTree) {
+    crossCursor += slotGap;
+    const parentUp = parentBoundaried ? BOUNDARY_PAD : 0;
+    // 先頭子の枠が上に伸びる分。ラベル付きなら BOUNDARY_LABEL_H も加える。
+    const childUp = firstChildBoundaried ? BOUNDARY_PAD + (firstChildLabeled ? BOUNDARY_LABEL_H : 0) : 0;
+    if (parentUp || childUp) crossCursor += parentUp + childUp + EDGE_CLEAR;
+  }
   // Children are aligned by their LEADING EDGE (the edge facing the parent), not their centers,
   // so wide/tall nodes don't extend back toward the parent and overlap the connector spine.
   // 横ツリーは親幅に依存しない固定幅(levelGap)。それ以外は親の half-size + gap で親をクリアする。
-  const lead = horizTree ? levelGap : (orient === "h" ? rootSize.width : rootSize.height) / 2 + levelGap;
+  // 横ツリー: spine が親の near 端 + TREE_SPINE_OFFSET にあるため、spine→子 near edge を
+  // H_TREE_LEVEL_GAP に保つには lead を補正する。親中心 → 子 near edge = (rootSize.width/2 - TREE_SPINE_OFFSET) を引いた値。
+  // 横ツリー: spine→子 near edge を H_TREE_LEVEL_GAP (50px) に固定。
+  // 親が広い場合は子が親の X 範囲内に位置することがあるが、子は Y 軸下方向に並ぶので視覚OK。
+  // 親子間(深さ方向)の距離は枠の有無に関わらず一定に保つ（ノードごとに距離が変わらないように）。
+  const lead = horizTree
+    ? levelGap - (rootSize.width / 2 - TREE_SPINE_OFFSET)
+    : (orient === "h" ? rootSize.width : rootSize.height) / 2 + levelGap;
 
   childLayouts.forEach(({ sub, bounds }, i) => {
     const crossSize = crossExtents[i];
@@ -581,23 +620,22 @@ function translate(placed: PlacedMap, dx: number, dy: number) {
   });
 }
 
-// Per-node 枠で囲む (boundary) signature: nodeId -> sorted-joined boundary ids the node belongs to
-// ("" / absent = not boundaried). Set once per layoutMindMap() call. Used to add extra spacing
-// ONLY at a boundary edge (between children with differing membership), never inside a boundary
-// and never along the main/depth axis — so alignment is preserved.
+// Per-node 枠で囲む (boundary) signature: nodeId -> sorted-joined boundary ids the node belongs to.
+// 枠の縁(メンバーシップが変わる隙間)にだけクリアランスを足し、枠線と隣ノードの距離を確保する。
 let nodeBoundaryKey: Map<string, string> = new Map();
-// frame pad (matches computeBoundaryRects BOUNDARY_PAD) + a small visible gap to the neighbour
-const BOUNDARY_SPACING = 14 + 8;
-
-// the set of boundaries this subtree touches, as a stable signature string
-function subtreeBoundarySig(sub: PlacedMap): string {
-  if (!nodeBoundaryKey.size) return "";
-  const set = new Set<string>();
+let boundaryLabeled: Set<string> = new Set(); // ラベル(テキスト)付き boundary の id
+// measureNode が root/通常ノードを theme の font で正しく計測するための参照（layoutMindMap で設定）
+let measureTheme: MindTheme | null = null;
+let measureRootIds: Set<string> = new Set(); // メインroot + フローティングroot（rootStyle で描画される）
+// subtree が属する boundary id の集合
+function subtreeBoundaryIds(sub: PlacedMap): Set<string> {
+  const out = new Set<string>();
+  if (!nodeBoundaryKey.size) return out;
   for (const id of sub.keys()) {
     const k = nodeBoundaryKey.get(id);
-    if (k) set.add(k);
+    if (k) for (const bid of k.split(",")) out.add(bid);
   }
-  return [...set].sort().join("|");
+  return out;
 }
 
 function boundsOf(placed: PlacedMap) {
@@ -616,7 +654,7 @@ function boundsOf(placed: PlacedMap) {
 //  - elbow-v: drop vertically from parent, rounded corner, then horizontal to child (tree/org)
 //  - elbow-h: horizontal from parent, rounded corner, then to child (horizontal timeline)
 //  - line   : straight segment (fishbone ribs)
-function connector(p: Placed, c: Placed, style: ConnStyle, sharp: boolean): string {
+function connector(p: Placed, c: Placed, style: ConnStyle, sharp: boolean, treeH = false, treeDir?: 1 | -1): string {
   const dx = c.x - p.x;
   const dy = c.y - p.y;
 
@@ -661,14 +699,18 @@ function connector(p: Placed, c: Placed, style: ConnStyle, sharp: boolean): stri
     // exit parent's bottom/top, vertical run, corner, horizontal into child's side
     const down = dy >= 0;
     const sy = p.y + (down ? p.height / 2 : -p.height / 2);
-    const fromLeft = c.x >= p.x;
-    const tx = c.x + (fromLeft ? -c.width / 2 : c.width / 2);
+    // 横ツリーは effType で方向を固定 (lead<0 で c.x が p.x より左に来ても反転しない)
+    const dirX = treeDir ?? (c.x >= p.x ? 1 : -1);
+    const tx = c.x + (dirX > 0 ? -c.width / 2 : c.width / 2);
     const ty = c.y;
-    const r = sharp ? 0 : Math.min(12, Math.abs(c.x - p.x) / 2, Math.abs(ty - sy) / 2);
-    if (r < 2) return `M${p.x},${sy} L${p.x},${ty} L${tx},${ty}`; // sharp / aligned → hard corner
-    const dirX = fromLeft ? 1 : -1;
+    // 横ツリーは spine を子と逆側へ少し寄せる（右ツリー→左寄り / 左ツリー→右寄り）。縦(tree-down等)は中央のまま。
+    // 横ツリーは親の左端(右ツリー)/右端(左ツリー)から固定オフセットに spine を置く。
+    // 親ノード幅が変わってもコネクタ位置が一定 → 全階層で揃った見た目になる。
+    const spineX = treeH ? p.x - dirX * (p.width / 2 - TREE_SPINE_OFFSET) : p.x;
+    const r = sharp ? 0 : Math.min(12, Math.abs(c.x - spineX) / 2, Math.abs(ty - sy) / 2);
+    if (r < 2) return `M${spineX},${sy} L${spineX},${ty} L${tx},${ty}`; // sharp / aligned → hard corner
     const dirY = down ? 1 : -1;
-    return `M${p.x},${sy} L${p.x},${ty - dirY * r} Q${p.x},${ty} ${p.x + dirX * r},${ty} L${tx},${ty}`;
+    return `M${spineX},${sy} L${spineX},${ty - dirY * r} Q${spineX},${ty} ${spineX + dirX * r},${ty} L${tx},${ty}`;
   }
 
   if (s === "elbow-h") {
@@ -796,25 +838,33 @@ function buildEdges(node: MindNode, effType: LayoutType, placed: PlacedMap, edge
     return;
   }
   const style = connStyleOf(effType);
+  const treeH = effType === "tree-right" || effType === "tree-left" || effType === "tree-both";
+  // tree-right→常に1, tree-left→常に-1, tree-both→子位置で判定(undefined で従来動作)
+  const treeDir: 1 | -1 | undefined = effType === "tree-right" ? 1 : effType === "tree-left" ? -1 : undefined;
   const p = placed.get(node.id);
   for (const child of node.children) {
     const c = placed.get(child.id);
-    if (p && c) edges.push({ id: `${node.id}-${child.id}`, branchIndex: c.branchIndex, path: connector(p, c, style, sharp), color: child.style?.lineColor });
+    if (p && c) edges.push({ id: `${node.id}-${child.id}`, branchIndex: c.branchIndex, path: connector(p, c, style, sharp, treeH, treeDir), color: child.style?.lineColor });
     buildEdges(child, child.layout ?? effType, placed, edges, sharp);
   }
 }
 
 export function layoutMindMap(doc: MindDoc): LayoutResult {
-  // Map each boundaried node to a signature of the boundaries it belongs to, so layoutDirectional
-  // can add gap only at boundary edges (keeping the frame clear of siblings) without disturbing
-  // internal spacing or depth-axis alignment.
+  // 枠で囲むメンバーシップを node 単位で記録（枠の縁クリアランス用）。
+  measureTheme = getTheme(doc.theme);
+  measureFontFamily = doc.fontFamily ?? measureTheme.fontFamily ?? DEFAULT_MEASURE_FONT;
+  measureRootIds = new Set([doc.root.id, ...(doc.floating ?? []).map((f) => f.id)]);
   nodeBoundaryKey = new Map();
+  boundaryLabeled = new Set();
   {
     const acc = new Map<string, string[]>();
-    for (const b of doc.boundaries ?? []) for (const id of b.nodeIds) {
-      const arr = acc.get(id) ?? [];
-      arr.push(b.id);
-      acc.set(id, arr);
+    for (const b of doc.boundaries ?? []) {
+      if (b.label) boundaryLabeled.add(b.id);
+      for (const id of b.nodeIds) {
+        const arr = acc.get(id) ?? [];
+        arr.push(b.id);
+        acc.set(id, arr);
+      }
     }
     for (const [id, arr] of acc) nodeBoundaryKey.set(id, arr.sort().join(","));
   }
@@ -869,7 +919,7 @@ export interface BoundaryRect {
   height: number;
 }
 
-const BOUNDARY_PAD = 14;
+const BOUNDARY_PAD = 7;
 const BOUNDARY_LABEL_H = 20;
 
 export function computeBoundaryRects(nodes: LaidOutNode[], boundaries: Boundary[] | undefined): BoundaryRect[] {

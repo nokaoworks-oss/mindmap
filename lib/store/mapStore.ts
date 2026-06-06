@@ -86,6 +86,7 @@ interface MapState {
   toggleCheckbox: (id: string) => void; // add/remove the checkbox on a node
   toggleChecked: (id: string) => void;  // flip checked/unchecked state
   setNodeImage: (id: string, image: { src: string; w: number; h: number } | undefined) => void;
+  setNodeUrl: (id: string, url: string | undefined) => void;
   setTheme: (theme: MindTheme) => void;
   setLayout: (layout: LayoutType) => void;
   setNodeLayout: (id: string, layout: LayoutType | undefined) => void;
@@ -492,6 +493,15 @@ export const useMapStore = create<MapState>((set, get) => {
         if (!f) return;
         if (image) f.node.image = image;
         else delete f.node.image;
+      }),
+
+    setNodeUrl: (id, url) =>
+      commit((d) => {
+        const f = findIn(d, id);
+        if (!f) return;
+        const trimmed = url?.trim();
+        if (trimmed) f.node.url = trimmed;
+        else delete f.node.url;
       }),
 
     setTheme: (theme) =>

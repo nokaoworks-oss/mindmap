@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient, createAdminClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/server";
 
 type Params = { params: Promise<{ token: string }> };
 
@@ -8,7 +8,8 @@ export async function GET(_req: Request, { params }: Params) {
   const { token } = await params;
   if (!token || token.length < 16) return NextResponse.json({ error: "Invalid token" }, { status: 400 });
 
-  const supabase = await createClient();
+  // service_role で token 照合。RLS の「public_token is not null」ポリシーは漏洩を招くため撤去済み。
+  const supabase = createAdminClient();
   const { data, error } = await supabase
     .from("mindmaps")
     .select("id, title, doc, updated_at, public_can_edit")

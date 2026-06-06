@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { useMapStore } from "@/lib/store/mapStore";
+import ColorPicker from "./ColorPicker";
 import type { MindDoc, MindNode, NodeStyle } from "@/lib/editor/types";
 import { docRoots } from "@/lib/editor/types";
 import { getTheme } from "@/lib/editor/themes";
-import CommentsBox from "./CommentsBox";
 
 const ICONS = [
   "⭐", "✅", "❗", "💡", "🔥", "📌", "❤️", "⚠️", "🎯", "📝", "🚀", "🔖",
@@ -187,29 +187,45 @@ function CalloutEditor({ id }: { id: string }) {
   );
 }
 
-// 色を「ピッカー」と「hex 値テキスト」の両方で設定できる行。
-// テキスト入力は途中の値 (#ff など) を打てるようローカル state を持ち、正しい hex のときだけ反映する。
+// テンプレ色（1 行 10 色）。
+const COLOR_PRESETS = [
+  "#e5e7eb", "#374151", "#bbf7d0", "#c4b5fd", "#a7f3d0", "#fde68a", "#fed7aa", "#fecaca", "#fbcfe8", "#bae6fd",
+];
+
+// 色を「ピッカー」「hex 値テキスト」「プリセットスウォッチ」で設定できる。
 function ColorField({ label, value, onChange, title }: { label: string; value: string; onChange: (v: string) => void; title?: string }) {
   const [text, setText] = useState(value);
-  // 外部 (選択ノード変更・ピッカー操作) の値に追従
   useEffect(() => setText(value), [value]);
   const handleText = (v: string) => {
     setText(v);
     if (/^#[0-9a-fA-F]{6}$/.test(v) || /^#[0-9a-fA-F]{3}$/.test(v)) onChange(v);
   };
   return (
-    <div className="flex items-center justify-between gap-2 py-1.5">
-      <span className="text-sm text-gray-600">{label}</span>
-      <div className="flex items-center gap-1">
-        <input
-          type="text"
-          value={text}
-          onChange={(e) => handleText(e.target.value)}
-          onBlur={() => setText(value)}
-          placeholder="#ffffff"
-          className="w-20 rounded border border-gray-200 px-1.5 py-1 font-mono text-xs uppercase focus:border-blue-500 focus:outline-none"
-        />
-        <input type="color" value={value} onChange={(e) => onChange(e.target.value)} title={title} className="h-7 w-10 cursor-pointer rounded border" />
+    <div className="py-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm text-gray-600">{label}</span>
+        <div className="flex items-center gap-1">
+          <input
+            type="text"
+            value={text}
+            onChange={(e) => handleText(e.target.value)}
+            onBlur={() => setText(value)}
+            placeholder="#ffffff"
+            className="w-20 rounded border border-gray-200 px-1.5 py-1 font-mono text-xs uppercase focus:border-blue-500 focus:outline-none"
+          />
+          <input type="color" value={value} onChange={(e) => onChange(e.target.value)} title={title} className="h-7 w-10 cursor-pointer rounded border" />
+        </div>
+      </div>
+      <div className="mt-1 grid grid-cols-10 gap-0.5">
+        {COLOR_PRESETS.map((c) => (
+          <button
+            key={c}
+            onClick={() => onChange(c)}
+            title={c}
+            className={`h-4 w-full rounded-sm border ${value.toLowerCase() === c ? "border-blue-500 ring-1 ring-blue-300" : "border-gray-200"}`}
+            style={{ background: c }}
+          />
+        ))}
       </div>
     </div>
   );
@@ -228,6 +244,7 @@ export default function StylePanel() {
   const prependIcon = useMapStore((s) => s.prependIcon);
   const toggleCheckbox = useMapStore((s) => s.toggleCheckbox);
   const setNodeImage = useMapStore((s) => s.setNodeImage);
+  const setNodeUrl = useMapStore((s) => s.setNodeUrl);
 
   const onPickImage = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -271,19 +288,17 @@ export default function StylePanel() {
   const fontSize = st.fontSize ?? base.fontSize ?? 15;
   const shape = st.shape ?? base.shape ?? "rounded";
 
-  const row = "flex items-center justify-between gap-2 py-1.5";
+  const row = "flex items-center justify-between gap-2 py-1";
 
   return (
-    <aside className="w-64 shrink-0 overflow-y-auto border-l border-black/10 p-4">
+    <aside className="w-64 shrink-0 overflow-y-auto border-l border-black/10 p-3">
       <h3 className="mb-3 text-sm font-semibold text-gray-700">
         スタイル{selectedIds.length > 1 ? ` (${selectedIds.length}件)` : ""}
       </h3>
 
-      <ColorField label="背景色" value={bg} onChange={(v) => apply({ background: v })} />
-      <ColorField label="文字色" value={color} onChange={(v) => apply({ color: v })} />
       <ColorField label="線の色" value={lineColor} onChange={(v) => apply({ lineColor: v })} title="このノードに入る線の色" />
       <div className={row}>
-        <span className="text-sm text-gray-600">文字サイズ</span>
+        <span className="whitespace-nowrap text-sm text-gray-600">文字サイズ</span>
         <div className="flex items-center gap-2">
           <input type="range" min={11} max={28} value={Math.min(28, Math.max(11, fontSize))} onChange={(e) => apply({ fontSize: Number(e.target.value) })} className="w-20" />
           <input
@@ -310,27 +325,46 @@ export default function StylePanel() {
         </select>
       </div>
 
+      {/* 文字スタイル: 太字 / 斜体 / 下線 / 取り消し線 */}
+      <div className="mt-2 flex gap-1">
+        {([
+          { key: "B", active: (st.fontWeight ?? 400) >= 600, cls: "font-bold", toggle: () => apply({ fontWeight: (st.fontWeight ?? 400) >= 600 ? 400 : 700 }) },
+          { key: "I", active: !!st.italic, cls: "italic", toggle: () => apply({ italic: !st.italic }) },
+          { key: "U", active: !!st.underline, cls: "underline", toggle: () => apply({ underline: !st.underline }) },
+          { key: "S", active: !!st.strike, cls: "line-through", toggle: () => apply({ strike: !st.strike }) },
+        ] as const).map((b) => (
+          <button
+            key={b.key}
+            onClick={b.toggle}
+            className={`h-7 flex-1 rounded border text-sm ${b.cls} ${b.active ? "border-blue-500 bg-blue-50 text-blue-700" : "border-gray-200 text-gray-700 hover:bg-gray-50"}`}
+          >
+            {b.key}
+          </button>
+        ))}
+        {/* A = 文字色 / 🖊 = 背景色（パレットポップオーバー） */}
+        <ColorPicker value={color} onChange={(v) => apply({ color: v })} trigger="A" title="文字色" />
+        <ColorPicker value={bg} onChange={(v) => apply({ background: v })} trigger="🖊" title="背景色（塗り）" noFill />
+      </div>
+
       <div className="mt-3">
-        <div className="mb-1 text-sm text-gray-600">チェックボックス</div>
         <button
           onClick={() => selectedIds.forEach((id) => toggleCheckbox(id))}
-          className={`flex w-full items-center justify-center gap-2 rounded border py-1.5 text-sm hover:bg-gray-50 ${
+          className={`flex w-full items-center justify-center gap-2 rounded border py-1 text-sm hover:bg-gray-50 ${
             node.checkbox !== undefined ? "border-green-500 bg-green-50 text-green-700" : "border-gray-200 text-gray-700"
           }`}
         >
           {node.checkbox !== undefined ? "☑ チェックボックスを外す" : "☐ チェックボックスを追加"}
         </button>
-        <p className="mt-1 text-xs text-gray-400">ノード上の□をクリックでチェックの ON/OFF。</p>
       </div>
 
       <div className="mt-3">
-        <div className="mb-1 text-sm text-gray-600">アイコン（テキスト先頭に挿入）</div>
-        <div className="flex flex-wrap gap-1">
+        <div className="mb-1 text-xs text-gray-500">アイコン</div>
+        <div className="grid grid-cols-11 gap-0.5">
           {ICONS.map((ic) => (
             <button
               key={ic}
               onClick={() => selectedIds.forEach((id) => prependIcon(id, ic))}
-              className="flex h-8 w-8 items-center justify-center rounded border border-gray-200 text-lg hover:bg-gray-50"
+              className="flex h-6 items-center justify-center rounded border border-gray-200 text-sm hover:bg-gray-50"
               title="クリックでテキストの先頭にアイコンを挿入"
             >
               {ic}
@@ -339,38 +373,34 @@ export default function StylePanel() {
         </div>
       </div>
 
+      <div className="mt-2 flex gap-1">
+        <label className="flex-1 cursor-pointer rounded border border-gray-200 py-1 text-center text-sm hover:bg-gray-50">
+          画像を挿入
+          <input type="file" accept="image/*" className="hidden" onChange={onPickImage} />
+        </label>
+        {node.image && (
+          <button onClick={() => selectedIds.forEach((id) => setNodeImage(id, undefined))} className="rounded border border-red-200 px-2 py-1 text-sm text-red-600 hover:bg-red-50">
+            削除
+          </button>
+        )}
+      </div>
+
       <div className="mt-3">
-        <div className="mb-1 text-sm text-gray-600">画像</div>
-        <div className="flex gap-2">
-          <label className="flex-1 cursor-pointer rounded border border-gray-200 py-1.5 text-center text-sm hover:bg-gray-50">
-            画像を挿入
-            <input type="file" accept="image/*" className="hidden" onChange={onPickImage} />
-          </label>
-          {node.image && (
-            <button onClick={() => selectedIds.forEach((id) => setNodeImage(id, undefined))} className="rounded border border-red-200 px-2 py-1.5 text-sm text-red-600 hover:bg-red-50">
-              削除
-            </button>
-          )}
-        </div>
-        <p className="mt-1 text-xs text-gray-400">クリップボードの画像はノード選択中に貼り付けでも挿入できます。</p>
+        <input
+          type="url"
+          value={node.url ?? ""}
+          placeholder="URL (https://...)"
+          onChange={(e) => selectedIds.forEach((id) => setNodeUrl(id, e.target.value))}
+          className="w-full rounded border border-gray-200 px-2 py-1 text-xs focus:border-blue-500 focus:outline-none"
+        />
       </div>
 
       <button
         onClick={() => selectedIds.forEach((id) => { clearNodeStyle(id); setIcon(id, undefined); })}
-        className="mt-4 w-full rounded border border-gray-200 py-1.5 text-sm text-gray-600 hover:bg-gray-50"
+        className="mt-2 w-full rounded border border-gray-200 py-1 text-xs text-gray-600 hover:bg-gray-50"
       >
         スタイルをリセット
       </button>
-
-      {/* Comments are only available on cloud-backed maps (need a stable id + auth). */}
-      <CommentsBoxIfCloud nodeId={node.id} />
     </aside>
   );
-}
-
-// Renders <CommentsBox> only when the current map is cloud-backed; otherwise it stays empty.
-function CommentsBoxIfCloud({ nodeId }: { nodeId: string }) {
-  const cloudMapId = useMapStore((s) => s.cloudMapId);
-  if (!cloudMapId) return null;
-  return <CommentsBox mapId={cloudMapId} nodeId={nodeId} />;
 }
