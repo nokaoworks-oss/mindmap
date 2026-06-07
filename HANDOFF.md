@@ -1,127 +1,127 @@
-# セッション引継ぎ (2026-06-02)
+# セッション引継ぎ (2026-06-07)
 
 ## ブランチ運用
 
-| ブランチ | 用途 | データ層 |
-|---|---|---|
-| `main` | SaaS 本体（認証・課金・クラウド・同時編集） | Supabase + Stripe |
-| `preview/test` | 検証用（main からの fork、デプロイ実験など） | Supabase 設定可 |
-| `preview/local-only` | クライアント端末で動くレビュー版（Linux 本番運用にも繋ぐ） | localStorage のみ |
-| `preview/local-bundle` | `preview/local-only` に `node_modules` + Node.js MSI 同梱 | localStorage のみ |
+| ブランチ | 最新 | 用途 | データ層 |
+|---|---|---|---|
+| `main` | `67ec54ff` | SaaS 本体（認証/課金/クラウド/同時編集） | Supabase + Stripe |
+| `preview/test` | `c7a4c27a` | 検証用 fork（main をマージ済） | Supabase 設定可 |
+| **`preview/onprem`** | `87164ad6` | **社内サーバー版（Supabase Self-hosted）。Stripe撤去** | Supabase Self-hosted |
+| `preview/local-only` | `c551cdcd` | 社内クライアント（localStorage のみ） | localStorage |
+| `preview/local-bundle` | `27bdef5b` | local-only + node_modules + Node MSI 同梱 | localStorage |
+| `preview/local-bundle2` | `eb80353e` | 同上（バージョン違い） | localStorage |
+| `qa` | `062469af` | QA 環境 | localStorage |
 
-依存関係: local-bundle ⊂ local-only ⊂ main の機能。test は main を fork し検証専用。
+### タグ
+- `checkpoint-pre-richtext` — リッチテキスト着手前の安定状態（切戻し用）
 
-## 起動方法
+## このセッションで実装した主な内容
 
-### main / preview/test（クラウド機能あり）
-```bash
-git clone -b main https://github.com/n-sugiura/mindmap.git
-cd mindmap && npm install
-# .env.local を作成: Supabase / Stripe のキーを設定
-npm run dev
-# → http://localhost:3000
-```
+### 1. リッチテキスト（部分スタイル）★ feature/richtext → main
+- データ: `MindNode.runs?: TextRun[]`（連結＝text 不変条件、`lib/editor/runs.ts`）
+- 編集: **contentEditable**（`components/editor/RichEditor.tsx`）に置換。IME 安全、選択範囲に B/I/U/S/色を即時適用、確定で履歴コミット
+- 描画: per-run フォントで wrap・measure（`wrapRuns`）。下線/取消線は明示 line で各行描画
+- 編集中もスタイル付きで表示（WYSIWYG）
 
-### preview/local-only（社内クライアント）
-```bash
-git clone -b preview/local-only https://github.com/n-sugiura/mindmap.git
-cd mindmap && npm install && npm run dev
-# → http://localhost:3000  (自動で /editor へ)
-```
+### 2. UI/UX 改善
+- **カラーパレット**（`ColorPicker.tsx`）: HSL均整パレット（10列×6明度）＋標準色＋最近使用＋スポイト＋塗りつぶしなし
+- **StylePanel**: グループ化（テキスト/線/ノード/その他、右伸び線の見出し）。BIUSAボタン、数値入力、絞ったレイアウト
+- **横ツリーレイアウト**: spine を親左端起点で固定、親子距離を統一、左右反転バグ修正
+- **テーブル(table-v/h)**: セル横幅を内容に合わせて可変化（テキスト溢れ解消）
+- **枠線**: 前面描画、ラベル付き枠の上下余白、内側/縁を均等
+- **フォント計測**: theme(root/通常)・doc.fontFamily に追従（溢れ防止）
+- **スクロールバー**: グレー固定30px、上下左右常時表示
+- **選択ノードの「＋」ボタン**: 子追加（青丸）
+- **URLリンク**: ノード右上にクリップアイコン、新規タブで開く
+- **ドラッグドロップ**: 子化時に対象を緑破線で囲む / before-after時は親も緑破線で囲み挿入線へ接続
+- **挿入線の向き**: 親の実効レイアウト準拠（`isSiblingStackVertical`）
 
-### preview/local-bundle（社内・ネット遮断環境）
-1. GitHub の `<> Code` → `Download ZIP` で取得
-2. 展開して `vendor/node-vXX.X.X-x64.msi` で Node.js インストール
-3. 新しい PowerShell で `npm run dev`
-4. ブラウザで http://localhost:3000
+### 3. キーボード操作
+- ノード追加（Tab/Enter）: **選択状態のまま**（編集モードに入らない）
+- 選択ノードで文字キー: その文字でテキスト置換＋編集開始（ダブルクリック不要）
+- **Shift+1〜9**: 階層レベル展開（N-1階層まで）/ **Shift+0**: 全展開（`collapseToLevel`）
 
-詳細: `OFFLINE_SETUP.md`
+### 4. Markdown 入出力（`lib/editor/export.ts`）
+- `exportMarkdown(doc, title)`: `#` ルート＋`-` 箇条書きで階層出力。チェックボックス/URL対応
+- `parseMarkdown(md)` + `importMapFile(file)`: 拡張子で .json/.md 自動判別
+- ツールバー・ダッシュボード両方で .md import 対応
+- **`MARKDOWN_FORMAT.md`**（AIエージェント向け仕様書）新規
 
-## 今回のセッションで実装した内容
+### 5. ダッシュボード
+- プラン表示・課金UIを撤去（既に main で済）
+- 「ファイルを開く」: .json/.md 対応
+- コピー即時反映（router.refresh→ローカル state 追加）
 
-### バグ修正
-- **Server クラッシュ撲滅**: バージョン保存 POST に CLIENT 側 5分 throttle、cloud 保存 debounce 700→1500ms、in-flight ガード、thumbnail 失敗の隔離
-- **編集中テキスト追従**: uncontrolled textarea + `onCompositionStart`/`onCompositionEnd` + `onInput` で IME (日本語) 確定後に doc を更新 → layoutMindMap が再計算 → ノードと textarea が拡大
-- **Central Topic Enter**: `addSibling` を root 時に `addChild` へフォールバック → Tab / Enter どちらでも子追加
-- **白帯撤去**: `globals.css` で html/body に `100dvh + overflow:hidden`、`next.config.ts` の `devIndicators: false`
+### 6. セキュリティ修正
+- **migration `0004_drop_public_select.sql`**: 「anyone can read shared maps」RLS を撤去
+  - これがあると認証済みユーザーから他人の公開マップが見えていた
+- `/api/public/[token]` GET を `createAdminClient`（service_role）化して token 照合に変更
+- ダッシュボード・`/api/maps` GET に `.eq("owner_id", user.id)` を明示
 
-### Phase 1 (cloud / SaaS, main のみ)
-- `app/api/me`、`lib/hooks/useUserPlan` でプラン制御
-- Toolbar の PDF/JSON/テーマで Free 時 🔒 + `/pricing` 誘導
-- 法務3ページ (`/legal/terms`, `/legal/privacy`, `/legal/tokushou`) + `components/layout/LegalShell`
-- `DEPLOY.md` （Vercel + Supabase + Stripe 本番化手順）
+### 7. 履歴 retention（main）
+- 5分→**20分**間隔、最新**30件**/**30日**超を自動削除（`/api/maps/[id]/versions`）
 
-### 共有・コラボ (main のみ)
-- DB migration `0002_share_versions_comments.sql`: `public_token`, `tags`, `mindmap_versions`, `mindmap_comments` + Realtime publication
-- 公開URL: `POST/DELETE /api/maps/[id]/share`, `/p/[token]`, `ReadOnlyMapView`, `ShareDialog`
-- バージョン履歴: `GET/POST /api/maps/[id]/versions`, `GET/POST .../versions/[vid]`, `VersionDialog`
-- コメント: `GET/POST /api/maps/[id]/comments`, `DELETE .../[cid]`, `CommentsBox`
-- **同時編集 (今回追加)**: EditorShell に Supabase Realtime broadcast チャネル。各タブが senderId を発行し編集毎 (600ms debounce) に `{doc, title}` をブロードキャスト。受信側は他人の payload なら setDoc で適用 (last-write-wins)。presence で他編集者数を Toolbar に緑チップ表示。
-  - **既知の制限**: CRDT ではないので、同じ要素を同時に編集すると後勝ち。重なる編集を避けるユースケース前提。Yjs 等の正式 CRDT は v2 で検討。
+### 8. テーマ／エクスポートのプラン制限撤廃
+- 全テーマが選択可、全エクスポート可（🔒削除）
 
-### Phase 2 拡張 (main のみ)
-- マップコピー: `POST /api/maps/[id]/duplicate`
-- タグ: `mindmaps.tags text[]`、ダッシュボードでチップフィルタ + インライン編集
-- ダッシュボード UX: サムネイル、検索、並び替え（6種類）、インラインリネーム、ログアウトボタン、ユーザー情報表示、**「公開中」緑チップ**
+### 9. **preview/onprem** ブランチ新設 ★今セッション最後
+- main をベースに **Stripe 関連を撤去** → 社内サーバー(Supabase Self-hosted)で運用
+- 削除: `app/api/stripe/` / `app/pricing/` / `app/legal/tokushou/` / `lib/stripe/`
+- 改変: `lib/plans.ts` の `canCreateMap` を常に true、`app/api/auth/signout/route.ts` の APP_URL を env 参照
+- **`ONPREM_SETUP.md`** で Linux RHEL8.6/Windows Server 2022 + Supabase Self-hosted の構築・運用手順を整備
 
-### オフラインバンドル運用
-- `tools/build-offline-bundle.ps1`: Node MSI DL + bsdtar で ZIP 作成
-- `tools/restore-bundle-binary.cjs`: 100MB 超の SWC バイナリ (130MB) を 60MB×3 に分割。`predev/prebuild/prestart` で自動連結
-- `OFFLINE_SETUP.md`: 配布手順
-- 配布方式: `preview/local-bundle` ブランチを GitHub の Code → Download ZIP で取得
+## ⚠️ 重要: 本番反映時の必須作業
 
-## セキュリティレビュー結果 (main)
+### Supabase で migration 0003/0004 を実行
+- `0003_public_edit.sql`: 公開リンクの編集権限フラグ（前セッション）
+- `0004_drop_public_select.sql`: **セキュリティ修正**（漏洩ポリシー撤去）
 
-| 項目 | 状況 |
+実行漏れ症状:
+- 0003 未実行 → 共有ダイアログで「Not found」
+- 0004 未実行 → ダッシュボードに他人の公開マップが流入
+
+## ブランチ別 移植方針メモ
+
+| ブランチ | main からの取り込み方 |
 |---|---|
-| 認証 | Supabase Auth、Cookie ベース、middleware で `/dashboard` を保護 |
-| RLS | `mindmaps` / `mindmap_versions` / `mindmap_comments` 全テーブルで owner_id によるアクセス制御 |
-| 公開トークン | `crypto.randomBytes(16).toString('hex')` で 32 字、推測不能 |
-| Webhook | Stripe 署名検証あり (`stripe.webhooks.constructEvent`) |
-| 課金強制 | サーバ側 (`/api/maps` POST, `/duplicate`) でプラン上限チェック ✅ |
-| XSS | コメント本文は React の text node として描画（HTML 注入不可） |
-| SVG 注入 | サムネイル生成で `escapeXml` 適用済 |
-| CORS | Next.js デフォルト（同一オリジン）。API 公開予定があれば設定検討 |
+| preview/test | `git merge main`（競合は main 採用） |
+| preview/onprem | **main の派生 = git merge main 可**（Stripe 復活しないよう注意） |
+| preview/local-only ほか3つ | **エディタ改善のみ移植**（クラウド系コードは流入NG）。worktree で対象ファイルだけ `git checkout main --` し、EditorShell に RemoteFocus 型のダミー export を追加 |
 
-未対応 / 注意:
-- Stripe 本番化前に `app/legal/tokushou/page.tsx` の事業者情報を実値に更新必須
-- メールテンプレート (Confirm signup, Reset password) は Supabase ダッシュボードで日本語化が必要
-- broadcast の `senderId` は乱数で改ざん可（自分以外を装える）。実害は「他人の編集を上書き」のみで RLS は迂回不能だが、信頼境界としては明示しておく
-
-## 次セッションへの ToDo
+## 次セッションへの ToDo（候補）
 
 優先順:
-1. **3 ブランチを push**: `git push origin main preview/test preview/local-only preview/local-bundle`
-2. **動作確認 (main)**: Supabase / Stripe 本番化、Vercel デプロイ手順を `DEPLOY.md` 通りに実行
-3. **同時編集の改善**: Yjs などの CRDT 導入で「同時編集の後勝ち」問題を解消（中規模工数）
-4. **ダッシュボードのフォルダ機能**: タグの上位構造として workspaces / folders を追加
-5. **アカウント設定ページ**: パスワード変更 / メール変更 / アカウント削除
-6. **問い合わせフォーム**: 利用規約・プライバシーで言及している連絡経路
+1. **onprem の動作確認**: 社内サーバーで Supabase Self-hosted を立てた後、`ONPREM_SETUP.md` 通りに検証
+2. **AD/LDAP 連携**: 社内認証統合（GoTrue の SAML/OIDC）
+3. **OFFLINE バンドル更新**: preview/local-bundle のオフライン配布 zip を再ビルド
+4. **共有メンバー機能**: 招待ベース（`mindmap_members` テーブル）。リンク方式と併存
+5. **問い合わせフォーム**: 利用規約・プライバシーで言及している連絡経路
+6. **アカウント設定ページ**: パスワード変更/メール変更/アカウント削除
+7. **Yjs CRDT 検討**: 同時編集の後勝ち問題の根本解消（現状 last-write-wins）
 
-## 主要ファイル早見
+## 既知の制限・注意
+
+- **同時編集**: Realtime broadcast の last-write-wins。完全同時編集だと後勝ち
+- **broadcast senderId**: 乱数で改ざん可（影響は他人の編集上書きのみ。RLS は迂回不可）
+- **contentEditable**: 編集中の textarea/CSS の折返しは contentEditable の見た目と一致するが、極端なケースでカーソルがずれる可能性
+- **Markdown インポート**: 装飾記号(`**` `*` `` ` ``)は除去してプレーン化。`MARKDOWN_FORMAT.md` 参照
+- **/editor 直アクセス**: localStorage モードのため共有/履歴ボタン非表示（仕様）。クラウド機能を使うには /dashboard 経由
+
+## 主要ファイル早見（追加・変更分）
 
 | パス | 役割 |
 |---|---|
-| `app/api/me/route.ts` | 現在ユーザーのプラン情報 |
-| `app/api/maps/[id]/route.ts` | マップ GET / PUT / DELETE（部分更新対応） |
-| `app/api/maps/[id]/share/route.ts` | 公開トークン発行・取消 |
-| `app/api/maps/[id]/versions/route.ts` | バージョン履歴一覧・作成 |
-| `app/api/maps/[id]/versions/[vid]/route.ts` | 復元 |
-| `app/api/maps/[id]/comments/route.ts` | コメント一覧・作成 |
-| `app/api/maps/[id]/duplicate/route.ts` | マップコピー |
-| `app/api/public/[token]/route.ts` | 公開閲覧用 |
-| `app/p/[token]/page.tsx` | 公開閲覧ページ |
-| `app/auth/reset-password/page.tsx` | パスワード再設定メール送信 |
-| `app/auth/update-password/page.tsx` | 新パスワード設定 |
-| `app/legal/{terms,privacy,tokushou}/page.tsx` | 法務 |
-| `components/editor/EditorShell.tsx` | 自動保存 + Realtime broadcast |
-| `components/editor/ShareDialog.tsx` | 共有ダイアログ |
-| `components/editor/VersionDialog.tsx` | バージョン履歴ダイアログ |
-| `components/editor/CommentsBox.tsx` | StylePanel 内のコメント |
-| `components/editor/ReadOnlyMapView.tsx` | 閲覧専用ビュー |
-| `components/dashboard/DashboardClient.tsx` | ダッシュボード本体 |
-| `lib/hooks/useUserPlan.ts` | プラン取得 Hook (cache 付) |
-| `lib/editor/thumbnail.ts` | SVG サムネイル生成 |
-| `supabase/migrations/` | DB スキーマ |
-| `DEPLOY.md` | 本番デプロイ手順 |
-| `OFFLINE_SETUP.md` | 社内オフライン配布 |
+| `lib/editor/types.ts` | `TextRun` 追加 |
+| `lib/editor/runs.ts` | run 操作（getRuns/applyStyle/remapRuns） |
+| `lib/editor/layout.ts` | wrapRuns、effectiveLayoutType、isSiblingStackVertical、previewConnectorPath、テーブル可変、measureNode の theme 連動 |
+| `lib/editor/export.ts` | exportMarkdown / parseMarkdown / importMapFile |
+| `lib/store/mapStore.ts` | applyRunStyle / setRichTransient / commitRich / setEditingSel / collapseToLevel |
+| `components/editor/RichEditor.tsx` | contentEditable リッチエディタ |
+| `components/editor/ColorPicker.tsx` | Office風カラーパレット（HSL均整） |
+| `components/editor/StylePanel.tsx` | グループ化UI（テキスト/線/ノード/その他） |
+| `components/editor/MindMapCanvas.tsx` | 描画・ドラッグドロップ表示・スクロールバー・「＋」ボタン・URL |
+| `components/editor/EditorShell.tsx` | RemoteFocus/RemoteCursor 型エクスポート（local系ブランチも） |
+| `MARKDOWN_FORMAT.md` | AIエージェント向け .md 仕様書 |
+| `ONPREM_SETUP.md` | 社内サーバー構築・運用手順 |
+| `supabase/migrations/0003_public_edit.sql` | 公開リンクの編集権限フラグ |
+| `supabase/migrations/0004_drop_public_select.sql` | 漏洩ポリシー撤去（要本番実行） |
