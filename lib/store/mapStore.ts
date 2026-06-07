@@ -1,12 +1,38 @@
 import { create } from "zustand";
 import type { MindDoc, MindNode, NodeStyle, MindTheme, LayoutType, Callout, TextRun } from "@/lib/editor/types";
 import { createNode, createEmptyDoc, createId, docRoots } from "@/lib/editor/types";
-import { getRuns, remapRuns, applyStyle } from "@/lib/editor/runs";
+import { getRuns, remapRuns, applyStyle, type RichLike } from "@/lib/editor/runs";
+import { getTheme, annotationColors } from "@/lib/editor/themes";
 
-// runs を node に反映（プレーンに戻ったら runs を削除して後方互換に保つ）
-function setRuns(node: MindNode, runs: TextRun[] | undefined) {
+// runs を反映（プレーンに戻ったら runs を削除して後方互換に保つ）。任意の {runs?} に適用可。
+function setRuns(node: { runs?: TextRun[] }, runs: TextRun[] | undefined) {
   if (runs && runs.some((r) => r.bold || r.italic || r.underline || r.strike || r.color)) node.runs = runs;
   else delete node.runs;
+}
+
+// id からリッチテキスト対象（ノード/吹き出し/枠線/要約/関連線）を解決する汎用リゾルバ。
+// obj は正規化した {text, runs?}。ラベル系は proxy + flush() で label/labelRuns へ書き戻す。
+function richTarget(d: MindDoc, id: string): { obj: RichLike; flush: () => void } | null {
+  const f = findIn(d, id);
+  if (f) return { obj: f.node, flush: () => {} };
+  const cal = d.callouts?.find((c) => c.id === id);
+  if (cal) return { obj: cal, flush: () => {} };
+  const lab =
+    d.boundaries?.find((b) => b.id === id) ??
+    d.summaries?.find((s) => s.id === id) ??
+    d.relations?.find((r) => r.id === id);
+  if (lab) {
+    const obj: RichLike = { text: lab.label ?? "", runs: lab.labelRuns };
+    return {
+      obj,
+      flush: () => {
+        lab.label = obj.text || undefined;
+        if (obj.runs && obj.runs.length) lab.labelRuns = obj.runs;
+        else delete lab.labelRuns;
+      },
+    };
+  }
+  return null;
 }
 
 interface FoundNode {
@@ -42,7 +68,6 @@ function clone(doc: MindDoc): MindDoc {
   return structuredClone(doc);
 }
 
-const BOUNDARY_COLORS = ["#6366f1", "#16a34a", "#ea580c", "#db2777", "#0891b2", "#9333ea"];
 
 interface MapState {
   doc: MindDoc;
@@ -53,7 +78,10 @@ interface MapState {
   relationSelectedId: string | null;
   summarySelectedId: string | null;
   calloutSelectedId: string | null;
+  selectedCalloutIds: string[]; // 範囲選択/Ctrl+A で複数選択した吹き出し（単一の calloutSelectedId とは別）
   linkingFrom: string | null; // active 関連線 source while drawing a relation; "" = waiting for source
+  viewCenter: { x: number; y: number }; // 現在のキャンバス可視領域の中心（content 座標）。Canvas が更新する。
+  setViewCenter: (x: number, y: number) => void;
   editingId: string | null;
   editingSel: { start: number; end: number } | null; // 編集中 textarea の選択範囲（部分スタイル用）
   past: MindDoc[];
@@ -65,8 +93,10 @@ interface MapState {
   setDoc: (doc: MindDoc, markClean?: boolean) => void;
   select: (id: string | null, additive?: boolean) => void;
   setSelection: (ids: string[]) => void;
+  setRegionSelection: (nodeIds: string[], calloutIds: string[]) => void; // 範囲選択/Ctrl+A（ノード＋吹き出し）
   selectBoundary: (id: string | null) => void;
   startEditing: (id: string | null) => void;
+  startEditingCallout: (id: string) => void; // 吹き出しをインライン編集開始
   setText: (id: string, text: string) => void;
   setTextTransient: (id: string, text: string) => void;
   applyRunStyle: (id: string, start: number, end: number, patch: Partial<Omit<TextRun, "text">>) => void;
@@ -76,11 +106,13 @@ interface MapState {
   addSibling: (id: string) => void;
   pasteLines: (id: string, lines: string[]) => void;
   deleteNode: (id: string) => void;
+  deleteSelection: (nodeIds: string[], calloutIds: string[]) => void; // 複数ノード＋吹き出しを1回の履歴で削除
   addFloating: () => void;
   // 吹き出し (独立オブジェクト — ノードツリーには属さない)
   addCallout: (at?: { x: number; y: number }) => void;
   selectCallout: (id: string | null) => void;
   updateCallout: (id: string, patch: Partial<Callout>) => void;
+  setCalloutImageScaleTransient: (id: string, scale: number) => void;
   setCalloutTransient: (id: string, patch: Partial<Callout>) => void;
   removeCallout: (id: string) => void;
   setFontFamily: (font: string | undefined) => void;
@@ -98,7 +130,9 @@ interface MapState {
   prependIcon: (id: string, icon: string) => void;
   toggleCheckbox: (id: string) => void; // add/remove the checkbox on a node
   toggleChecked: (id: string) => void;  // flip checked/unchecked state
-  setNodeImage: (id: string, image: { src: string; w: number; h: number } | undefined) => void;
+  setNodeImage: (id: string, image: { src: string; w: number; h: number; scale?: number } | undefined) => void;
+  setNodeImageScale: (id: string, scale: number) => void;
+  setNodeImageScaleTransient: (id: string, scale: number) => void;
   setNodeUrl: (id: string, url: string | undefined) => void;
   setTheme: (theme: MindTheme) => void;
   setLayout: (layout: LayoutType) => void;
@@ -147,7 +181,10 @@ export const useMapStore = create<MapState>((set, get) => {
     relationSelectedId: null,
     summarySelectedId: null,
     calloutSelectedId: null,
+    selectedCalloutIds: [],
     linkingFrom: null,
+    viewCenter: { x: 0, y: 0 },
+    setViewCenter: (x, y) => set({ viewCenter: { x, y } }),
     editingId: null,
     editingSel: null,
     past: [],
@@ -157,10 +194,10 @@ export const useMapStore = create<MapState>((set, get) => {
     setEditingSel: (sel) => set({ editingSel: sel }),
     setTitle: (title) => set({ title, dirty: true }),
     setDoc: (doc, markClean = true) =>
-      set({ doc, past: [], future: [], selectedIds: [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null, editingId: null, dirty: !markClean }),
+      set({ doc, past: [], future: [], selectedIds: [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null, selectedCalloutIds: [], editingId: null, dirty: !markClean }),
 
     select: (id, additive = false) => {
-      const clear = { boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null, editingId: null };
+      const clear = { boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null, selectedCalloutIds: [], editingId: null };
       if (id === null) {
         set({ selectedIds: [], ...clear });
         return;
@@ -173,56 +210,63 @@ export const useMapStore = create<MapState>((set, get) => {
         set({ selectedIds: [id], ...clear });
       }
     },
-    setSelection: (ids) => set({ selectedIds: ids, boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null, editingId: null }),
-    selectBoundary: (id) => set({ boundarySelectedId: id, selectedIds: [], relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null, editingId: null }),
-    selectRelation: (id) => set({ relationSelectedId: id, selectedIds: [], boundarySelectedId: null, summarySelectedId: null, calloutSelectedId: null, editingId: null }),
-    selectSummary: (id) => set({ summarySelectedId: id, selectedIds: [], boundarySelectedId: null, relationSelectedId: null, calloutSelectedId: null, editingId: null }),
-    startEditing: (id) => set({ editingId: id, editingSel: null, selectedIds: id ? [id] : [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null }),
+    setSelection: (ids) => set({ selectedIds: ids, boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null, selectedCalloutIds: [], editingId: null }),
+    selectBoundary: (id) => set({ boundarySelectedId: id, selectedIds: [], relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null, selectedCalloutIds: [], editingId: null }),
+    selectRelation: (id) => set({ relationSelectedId: id, selectedIds: [], boundarySelectedId: null, summarySelectedId: null, calloutSelectedId: null, selectedCalloutIds: [], editingId: null }),
+    selectSummary: (id) => set({ summarySelectedId: id, selectedIds: [], boundarySelectedId: null, relationSelectedId: null, calloutSelectedId: null, selectedCalloutIds: [], editingId: null }),
+    startEditing: (id) => set({ editingId: id, editingSel: null, selectedIds: id ? [id] : [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null, selectedCalloutIds: [] }),
+    startEditingCallout: (id) => set({ editingId: id, editingSel: null, calloutSelectedId: id, selectedIds: [], selectedCalloutIds: [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null }),
+    setRegionSelection: (nodeIds, calloutIds) => set({ selectedIds: nodeIds, selectedCalloutIds: calloutIds, calloutSelectedId: null, boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, editingId: null }),
 
     setText: (id, text) =>
       commit((d) => {
-        const f = findIn(d, id);
-        if (!f) return;
-        setRuns(f.node, remapRuns(getRuns(f.node), f.node.text, text));
-        f.node.text = text;
+        const t = richTarget(d, id);
+        if (!t) return;
+        setRuns(t.obj, remapRuns(getRuns(t.obj), t.obj.text, text));
+        t.obj.text = text;
+        t.flush();
       }),
 
     // 編集中のキー入力ごとに layout / ノードサイズを追従させたい時に使う。
     // history を汚さないため Undo で1キーずつ戻されない。最終確定時に setText を1回呼ぶ。
     setTextTransient: (id: string, text: string) => {
       const next = clone(get().doc);
-      const f = findIn(next, id);
-      if (!f) return;
-      setRuns(f.node, remapRuns(getRuns(f.node), f.node.text, text));
-      f.node.text = text;
+      const t = richTarget(next, id);
+      if (!t) return;
+      setRuns(t.obj, remapRuns(getRuns(t.obj), t.obj.text, text));
+      t.obj.text = text;
+      t.flush();
       set({ doc: next, dirty: true });
     },
 
     // contentEditable から来た text+runs を履歴なしで反映（入力中）
     setRichTransient: (id, text, runs) => {
       const next = clone(get().doc);
-      const f = findIn(next, id);
-      if (!f) return;
-      f.node.text = text;
-      setRuns(f.node, runs);
+      const t = richTarget(next, id);
+      if (!t) return;
+      t.obj.text = text;
+      setRuns(t.obj, runs);
+      t.flush();
       set({ doc: next, dirty: true });
     },
 
     // 確定（履歴あり）
     commitRich: (id, text, runs) =>
       commit((d) => {
-        const f = findIn(d, id);
-        if (!f) return;
-        f.node.text = text;
-        setRuns(f.node, runs);
+        const t = richTarget(d, id);
+        if (!t) return;
+        t.obj.text = text;
+        setRuns(t.obj, runs);
+        t.flush();
       }),
 
     // 文字範囲 [start,end) に部分スタイルを適用（リッチテキスト）
     applyRunStyle: (id, start, end, patch) => {
       commit((d) => {
-        const f = findIn(d, id);
-        if (!f) return;
-        setRuns(f.node, applyStyle(f.node, start, end, patch));
+        const t = richTarget(d, id);
+        if (!t) return;
+        setRuns(t.obj, applyStyle(t.obj, start, end, patch));
+        t.flush();
       });
     },
 
@@ -314,11 +358,41 @@ export const useMapStore = create<MapState>((set, get) => {
         return f.parent ? f.parent.id : undefined;
       }),
 
+    // 複数ノード＋吹き出しを「1回の commit」で削除。Ctrl+A など大量選択でも undo 1回で全復元できる。
+    deleteSelection: (nodeIds, calloutIds) => {
+      commit((d) => {
+        for (const id of nodeIds) {
+          if (d.root.id === id) continue; // ルートは削除しない
+          const f = findIn(d, id);
+          if (!f) continue; // 親ごと削除済みの子孫などは skip
+          if (f.parent) {
+            const idx = f.parent.children.findIndex((c) => c.id === id);
+            if (idx >= 0) f.parent.children.splice(idx, 1);
+          } else {
+            d.floating = (d.floating ?? []).filter((r) => r.id !== id);
+          }
+        }
+        if (calloutIds.length) d.callouts = (d.callouts ?? []).filter((c) => !calloutIds.includes(c.id));
+        // 削除されたノードを参照する 枠線/要約/関連線 を整理
+        const alive = (nid: string) => !!findIn(d, nid);
+        if (d.boundaries) {
+          d.boundaries.forEach((b) => (b.nodeIds = b.nodeIds.filter(alive)));
+          d.boundaries = d.boundaries.filter((b) => b.nodeIds.length > 0);
+        }
+        if (d.summaries) {
+          d.summaries.forEach((s) => (s.nodeIds = s.nodeIds.filter(alive)));
+          d.summaries = d.summaries.filter((s) => s.nodeIds.length > 0);
+        }
+        if (d.relations) d.relations = d.relations.filter((r) => alive(r.from) && alive(r.to));
+      });
+      set({ selectedIds: [], selectedCalloutIds: [], calloutSelectedId: null });
+    },
+
     addFloating: () => {
       const node = createNode("フローティングトピック");
-      const count = get().doc.floating?.length ?? 0;
-      // stagger initial position so new floating topics don't stack exactly
-      node.offset = { dx: -260, dy: 200 + count * 140 };
+      // floating ルートの最終位置 = offset。可視領域の中心に配置する。
+      const vc = get().viewCenter;
+      node.offset = { dx: vc.x, dy: vc.y };
       commit((d) => {
         d.floating = [...(d.floating ?? []), node];
       });
@@ -329,14 +403,17 @@ export const useMapStore = create<MapState>((set, get) => {
     // user can point it anywhere (PowerPoint-style).
     addCallout: (at) => {
       const id = createId();
-      const count = get().doc.callouts?.length ?? 0;
-      const x = at?.x ?? 220 + count * 30;
-      const y = at?.y ?? -200 + count * 40;
+      const w = 180, h = 64;
+      const vc = get().viewCenter;
+      // 本体(w×h)の中心を可視領域の中心に合わせる（x,y は本体左上）。
+      const x = at?.x ?? vc.x - w / 2;
+      const y = at?.y ?? vc.y - h / 2;
+      const ann = annotationColors(getTheme(get().doc.theme));
       const callout: Callout = {
         id, text: "吹き出し",
-        x, y, w: 180, h: 64,
+        x, y, w, h,
         tipX: x - 60, tipY: y + 110, // default tail points to the lower-left
-        background: "#fef9c3", color: "#a16207",
+        background: ann.calloutBg, color: ann.callout,
       };
       commit((d) => {
         d.callouts = [...(d.callouts ?? []), callout];
@@ -344,13 +421,22 @@ export const useMapStore = create<MapState>((set, get) => {
       set({ calloutSelectedId: id, selectedIds: [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, editingId: null });
     },
 
-    selectCallout: (id) => set({ calloutSelectedId: id, selectedIds: [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, editingId: null }),
+    selectCallout: (id) => set({ calloutSelectedId: id, selectedCalloutIds: [], selectedIds: [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, editingId: null }),
 
     updateCallout: (id, patch) =>
       commit((d) => {
         const c = (d.callouts ?? []).find((x) => x.id === id);
         if (c) Object.assign(c, patch);
       }),
+
+    // ドラッグ中の画像倍率更新（履歴なし。beginInteraction で1ステップにまとめる）
+    setCalloutImageScaleTransient: (id, scale) => {
+      const next = clone(get().doc);
+      const c = (next.callouts ?? []).find((x) => x.id === id);
+      if (!c?.image) return;
+      c.image.scale = scale;
+      set({ doc: next, dirty: true });
+    },
 
     // transient: live drag (resize/move/tail) — no extra history entry per move
     setCalloutTransient: (id, patch) => {
@@ -512,7 +598,10 @@ export const useMapStore = create<MapState>((set, get) => {
     clearNodeStyle: (id) =>
       commit((d) => {
         const f = findIn(d, id);
-        if (f) delete f.node.style;
+        if (f) {
+          delete f.node.style;
+          delete f.node.runs; // リッチテキスト(部分スタイル)も解除してプレーンに戻す
+        }
       }),
 
     setIcon: (id, icon) =>
@@ -554,6 +643,21 @@ export const useMapStore = create<MapState>((set, get) => {
         if (image) f.node.image = image;
         else delete f.node.image;
       }),
+
+    setNodeImageScale: (id, scale) =>
+      commit((d) => {
+        const f = findIn(d, id);
+        if (f?.node.image) f.node.image.scale = scale;
+      }),
+
+    // ドラッグ中の倍率更新（履歴に積まない。beginInteraction で1ステップにまとめる）
+    setNodeImageScaleTransient: (id, scale) => {
+      const next = clone(get().doc);
+      const f = findIn(next, id);
+      if (!f?.node.image) return;
+      f.node.image.scale = scale;
+      set({ doc: next, dirty: true });
+    },
 
     setNodeUrl: (id, url) =>
       commit((d) => {
@@ -597,11 +701,10 @@ export const useMapStore = create<MapState>((set, get) => {
       if (!nodeIds.length) return;
       const id = createId();
       commit((d) => {
-        const count = d.boundaries?.length ?? 0;
         const boundary = {
           id,
           nodeIds: [...nodeIds],
-          color: BOUNDARY_COLORS[count % BOUNDARY_COLORS.length],
+          color: annotationColors(getTheme(d.theme)).boundary,
         };
         d.boundaries = [...(d.boundaries ?? []), boundary];
       });
@@ -620,7 +723,12 @@ export const useMapStore = create<MapState>((set, get) => {
       }),
 
     // ----- 関連線 (relations) -----
-    startLinking: () => set({ linkingFrom: "", selectedIds: [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null }),
+    // 選択中ノードがあればそれを起点(linkingFrom)にして開始。なければ "" で1クリック目=起点。
+    startLinking: () => {
+      const sel = get().selectedIds;
+      const from = sel[sel.length - 1] ?? "";
+      set({ linkingFrom: from, selectedIds: [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null, selectedCalloutIds: [] });
+    },
     cancelLinking: () => set({ linkingFrom: null }),
     nodeClickedForLink: (id) => {
       const from = get().linkingFrom;
@@ -632,8 +740,7 @@ export const useMapStore = create<MapState>((set, get) => {
       if (from === id) return; // ignore self
       const relId = createId();
       commit((d) => {
-        const count = d.relations?.length ?? 0;
-        d.relations = [...(d.relations ?? []), { id: relId, from, to: id, color: BOUNDARY_COLORS[count % BOUNDARY_COLORS.length] }];
+        d.relations = [...(d.relations ?? []), { id: relId, from, to: id, color: annotationColors(getTheme(d.theme)).relation }];
       });
       set({ linkingFrom: null, relationSelectedId: relId, selectedIds: [] });
     },
@@ -671,7 +778,7 @@ export const useMapStore = create<MapState>((set, get) => {
       if (!nodeIds.length) return;
       const id = createId();
       commit((d) => {
-        d.summaries = [...(d.summaries ?? []), { id, nodeIds: [...nodeIds], color: "#7c3aed" }];
+        d.summaries = [...(d.summaries ?? []), { id, nodeIds: [...nodeIds], color: annotationColors(getTheme(d.theme)).summary }];
       });
       set({ summarySelectedId: id, selectedIds: [] });
     },

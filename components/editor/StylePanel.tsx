@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useMapStore } from "@/lib/store/mapStore";
 import { getRuns } from "@/lib/editor/runs";
 import ColorPicker from "./ColorPicker";
-import type { MindDoc, MindNode, NodeStyle } from "@/lib/editor/types";
+import type { MindDoc, MindNode, NodeStyle, CalloutShape } from "@/lib/editor/types";
 import { docRoots } from "@/lib/editor/types";
 import { getTheme } from "@/lib/editor/themes";
 
@@ -18,7 +18,12 @@ const SHAPES: { value: NonNullable<NodeStyle["shape"]>; label: string }[] = [
   { value: "pill", label: "丸型" },
   { value: "underline", label: "下線" },
 ];
-const PALETTE = ["#6366f1", "#16a34a", "#ea580c", "#db2777", "#0891b2", "#9333ea", "#dc2626", "#64748b"];
+const CALLOUT_SHAPES: { value: CalloutShape; label: string }[] = [
+  { value: "round", label: "角丸" },
+  { value: "rect", label: "四角" },
+  { value: "oval", label: "楕円" },
+  { value: "cloud", label: "雲" },
+];
 
 function findNode(node: MindNode, id: string): MindNode | null {
   if (node.id === id) return node;
@@ -45,27 +50,18 @@ function BoundaryEditor({ id }: { id: string }) {
   if (!boundary) return <aside className="w-64 shrink-0 border-l border-black/10" />;
 
   return (
-    <aside className="w-64 shrink-0 border-l border-black/10 p-4">
-      <h3 className="mb-3 text-sm font-semibold text-gray-700">枠線 (Boundary)</h3>
-      <label className="mb-1 block text-sm text-gray-600">ラベル</label>
+    <aside className="w-64 shrink-0 overflow-y-auto border-l border-black/10 p-3">
+      <h3 className="text-sm font-semibold text-gray-700">枠線</h3>
+      <GroupHeader>ラベル</GroupHeader>
       <input
         value={boundary.label ?? ""}
         placeholder="例: 第1章"
         onChange={(e) => updateBoundary(id, { label: e.target.value })}
-        className="mb-3 w-full rounded border border-gray-300 px-2 py-1 text-sm focus:border-blue-500 focus:outline-none"
+        className="w-full rounded border border-gray-200 px-2 py-1 text-sm focus:border-blue-500 focus:outline-none"
       />
-      <div className="mb-1 text-sm text-gray-600">色</div>
-      <div className="mb-4 flex flex-wrap gap-1">
-        {PALETTE.map((c) => (
-          <button
-            key={c}
-            onClick={() => updateBoundary(id, { color: c })}
-            className={`h-7 w-7 rounded-full border-2 ${boundary.color === c ? "border-gray-800" : "border-transparent"}`}
-            style={{ background: c }}
-          />
-        ))}
-      </div>
-      <button onClick={() => removeBoundary(id)} className="w-full rounded border border-red-200 py-1.5 text-sm text-red-600 hover:bg-red-50">
+      <GroupHeader>色</GroupHeader>
+      <ColorField label="枠の色" value={boundary.color ?? "#6366f1"} onChange={(v) => updateBoundary(id, { color: v })} title="枠線の色" />
+      <button onClick={() => removeBoundary(id)} className="mt-4 w-full rounded border border-red-200 py-1 text-xs text-red-600 hover:bg-red-50">
         枠線を削除
       </button>
     </aside>
@@ -79,38 +75,33 @@ function RelationEditor({ id }: { id: string }) {
   const rel = doc.relations?.find((r) => r.id === id);
   if (!rel) return <aside className="w-64 shrink-0 border-l border-black/10" />;
   return (
-    <aside className="w-64 shrink-0 border-l border-black/10 p-4">
-      <h3 className="mb-3 text-sm font-semibold text-gray-700">関連線</h3>
-      <label className="mb-1 block text-sm text-gray-600">ラベル</label>
+    <aside className="w-64 shrink-0 overflow-y-auto border-l border-black/10 p-3">
+      <h3 className="text-sm font-semibold text-gray-700">関連線</h3>
+      <GroupHeader>ラベル</GroupHeader>
       <input
         value={rel.label ?? ""}
         placeholder="例: 影響する"
         onChange={(e) => updateRelation(id, { label: e.target.value })}
-        className="mb-3 w-full rounded border border-gray-300 px-2 py-1 text-sm focus:border-blue-500 focus:outline-none"
+        className="w-full rounded border border-gray-200 px-2 py-1 text-sm focus:border-blue-500 focus:outline-none"
       />
-      <div className="mb-1 text-sm text-gray-600">色</div>
-      <div className="mb-3 flex flex-wrap gap-1">
-        {PALETTE.map((c) => (
-          <button key={c} onClick={() => updateRelation(id, { color: c })} className={`h-7 w-7 rounded-full border-2 ${rel.color === c ? "border-gray-800" : "border-transparent"}`} style={{ background: c }} />
-        ))}
-      </div>
-      <div className="mb-1 text-sm text-gray-600">線の種類</div>
-      <div className="mb-3 flex gap-2">
+      <GroupHeader>線</GroupHeader>
+      <ColorField label="線の色" value={rel.color ?? "#6366f1"} onChange={(v) => updateRelation(id, { color: v })} title="関連線の色" />
+      <div className="mt-1 flex gap-1">
         <button
           onClick={() => updateRelation(id, { dashed: false })}
-          className={`flex-1 rounded border py-1.5 text-sm ${rel.dashed === false ? "border-blue-500 bg-blue-50 text-blue-700" : "border-gray-200"}`}
+          className={`h-7 flex-1 rounded border text-sm ${rel.dashed === false ? "border-blue-500 bg-blue-50 text-blue-700" : "border-gray-200 text-gray-700 hover:bg-gray-50"}`}
         >
           ── 実線
         </button>
         <button
           onClick={() => updateRelation(id, { dashed: true })}
-          className={`flex-1 rounded border py-1.5 text-sm ${rel.dashed !== false ? "border-blue-500 bg-blue-50 text-blue-700" : "border-gray-200"}`}
+          className={`h-7 flex-1 rounded border text-sm ${rel.dashed !== false ? "border-blue-500 bg-blue-50 text-blue-700" : "border-gray-200 text-gray-700 hover:bg-gray-50"}`}
         >
           ┄ 点線
         </button>
       </div>
-      <p className="mb-3 text-xs text-gray-400">線を選択するとハンドル（○）が出ます。ドラッグで角度を調整できます。</p>
-      <button onClick={() => removeRelation(id)} className="w-full rounded border border-red-200 py-1.5 text-sm text-red-600 hover:bg-red-50">
+      <p className="mt-2 text-xs text-gray-400">線を選択するとハンドル（○）が出ます。ドラッグで角度を調整できます。</p>
+      <button onClick={() => removeRelation(id)} className="mt-4 w-full rounded border border-red-200 py-1 text-xs text-red-600 hover:bg-red-50">
         関連線を削除
       </button>
     </aside>
@@ -124,22 +115,18 @@ function SummaryEditor({ id }: { id: string }) {
   const s = doc.summaries?.find((x) => x.id === id);
   if (!s) return <aside className="w-64 shrink-0 border-l border-black/10" />;
   return (
-    <aside className="w-64 shrink-0 border-l border-black/10 p-4">
-      <h3 className="mb-3 text-sm font-semibold text-gray-700">要約</h3>
-      <label className="mb-1 block text-sm text-gray-600">ラベル</label>
+    <aside className="w-64 shrink-0 overflow-y-auto border-l border-black/10 p-3">
+      <h3 className="text-sm font-semibold text-gray-700">要約</h3>
+      <GroupHeader>ラベル</GroupHeader>
       <input
         value={s.label ?? ""}
         placeholder="例: まとめ"
         onChange={(e) => updateSummary(id, { label: e.target.value })}
-        className="mb-3 w-full rounded border border-gray-300 px-2 py-1 text-sm focus:border-blue-500 focus:outline-none"
+        className="w-full rounded border border-gray-200 px-2 py-1 text-sm focus:border-blue-500 focus:outline-none"
       />
-      <div className="mb-1 text-sm text-gray-600">色</div>
-      <div className="mb-4 flex flex-wrap gap-1">
-        {PALETTE.map((c) => (
-          <button key={c} onClick={() => updateSummary(id, { color: c })} className={`h-7 w-7 rounded-full border-2 ${s.color === c ? "border-gray-800" : "border-transparent"}`} style={{ background: c }} />
-        ))}
-      </div>
-      <button onClick={() => removeSummary(id)} className="w-full rounded border border-red-200 py-1.5 text-sm text-red-600 hover:bg-red-50">
+      <GroupHeader>色</GroupHeader>
+      <ColorField label="線の色" value={s.color ?? "#7c3aed"} onChange={(v) => updateSummary(id, { color: v })} title="要約の色" />
+      <button onClick={() => removeSummary(id)} className="mt-4 w-full rounded border border-red-200 py-1 text-xs text-red-600 hover:bg-red-50">
         要約を削除
       </button>
     </aside>
@@ -150,38 +137,132 @@ function CalloutEditor({ id }: { id: string }) {
   const doc = useMapStore((s) => s.doc);
   const updateCallout = useMapStore((s) => s.updateCallout);
   const removeCallout = useMapStore((s) => s.removeCallout);
+  const editingId = useMapStore((s) => s.editingId);
+  const editingSel = useMapStore((s) => s.editingSel);
+  const applyRunStyle = useMapStore((s) => s.applyRunStyle);
   const c = doc.callouts?.find((x) => x.id === id);
   if (!c) return <aside className="w-64 shrink-0 border-l border-black/10" />;
   const fs = c.fontSize ?? 14;
+  // 文字単位リッチ: 編集中＋選択範囲があれば選択に、無ければテキスト全体に適用。
+  const selC = editingId === id && editingSel ? editingSel : null;
+  const styleAt = <K extends "bold" | "italic" | "underline" | "strike">(k: K): boolean => {
+    const runs = getRuns(c); const pos = selC ? selC.start : 0; let p = 0;
+    for (const r of runs) { if (pos < p + r.text.length) return !!r[k]; p += r.text.length; }
+    return false;
+  };
+  const colorAt = (): string => {
+    const runs = getRuns(c); const pos = selC ? selC.start : 0; let p = 0;
+    for (const r of runs) { if (pos < p + r.text.length) return r.color ?? "#1f2937"; p += r.text.length; }
+    return "#1f2937";
+  };
+  const applyMark = (k: "bold" | "italic" | "underline" | "strike") => {
+    const v = !styleAt(k);
+    if (selC) applyRunStyle(id, selC.start, selC.end, { [k]: v });
+    else applyRunStyle(id, 0, c.text.length, { [k]: v });
+  };
+  const applyTextColor = (col: string) => {
+    if (selC) applyRunStyle(id, selC.start, selC.end, { color: col });
+    else applyRunStyle(id, 0, c.text.length, { color: col });
+  };
+  const onPickImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const src = String(reader.result);
+      const im = new Image();
+      im.onload = () => updateCallout(id, { image: { src, w: im.naturalWidth, h: im.naturalHeight } });
+      im.src = src;
+    };
+    reader.readAsDataURL(file);
+  };
+  const CBTN = [
+    { key: "B", k: "bold" as const, cls: "font-bold" },
+    { key: "I", k: "italic" as const, cls: "italic" },
+    { key: "U", k: "underline" as const, cls: "underline" },
+    { key: "S", k: "strike" as const, cls: "line-through" },
+  ];
   return (
-    <aside className="w-64 shrink-0 border-l border-black/10 p-4">
-      <h3 className="mb-3 text-sm font-semibold text-gray-700">吹き出し</h3>
-      <label className="mb-1 block text-sm text-gray-600">テキスト</label>
-      <textarea
-        value={c.text}
-        onChange={(e) => updateCallout(id, { text: e.target.value })}
-        rows={3}
-        className="mb-3 w-full resize-none rounded border border-gray-300 px-2 py-1 text-sm focus:border-blue-500 focus:outline-none"
-      />
-      <div className="mb-1 text-sm text-gray-600">背景色</div>
-      <div className="mb-3 flex flex-wrap gap-1">
-        {["#fef9c3", "#fee2e2", "#dbeafe", "#dcfce7", "#f3e8ff", "#ffffff"].map((col) => (
-          <button key={col} onClick={() => updateCallout(id, { background: col })} className={`h-7 w-7 rounded-full border-2 ${c.background === col ? "border-gray-800" : "border-gray-200"}`} style={{ background: col }} />
+    <aside className="w-64 shrink-0 overflow-y-auto border-l border-black/10 p-3">
+      <h3 className="text-sm font-semibold text-gray-700">吹き出し</h3>
+      {/* ===== テキスト ===== */}
+      <GroupHeader>テキスト</GroupHeader>
+      <div className="flex items-center justify-between gap-2 py-1">
+        <span className="whitespace-nowrap text-sm text-gray-600">文字サイズ</span>
+        <div className="flex items-center gap-2">
+          <input type="range" min={10} max={40} value={Math.min(40, Math.max(10, fs))} onChange={(e) => updateCallout(id, { fontSize: Number(e.target.value) })} className="w-20" />
+          <span className="w-8 text-right text-xs text-gray-500">{fs}</span>
+        </div>
+      </div>
+      <div className="mt-1 flex gap-1">
+        {CBTN.map((b) => (
+          <button key={b.key} onMouseDown={(e) => { if (selC) e.preventDefault(); }} onClick={() => applyMark(b.k)}
+            className={`h-7 flex-1 rounded border text-sm ${b.cls} ${styleAt(b.k) ? "border-blue-500 bg-blue-50 text-blue-700" : "border-gray-200 text-gray-700 hover:bg-gray-50"}`}>
+            {b.key}
+          </button>
+        ))}
+        <ColorPicker value={colorAt()} onChange={applyTextColor} trigger="A" title="文字色" noFill />
+      </div>
+
+      {/* ===== 線 ===== */}
+      <GroupHeader>線</GroupHeader>
+      <ColorField label="枠線の色" value={c.color ?? "#000000"} onChange={(v) => updateCallout(id, { color: v })} title="吹き出しの枠線の色" />
+
+      {/* ===== 吹き出し ===== */}
+      <GroupHeader>吹き出し</GroupHeader>
+      <div className="flex items-center justify-between gap-2 py-1">
+        <span className="text-sm text-gray-600">形状</span>
+        <select value={c.shape ?? "round"} onChange={(e) => updateCallout(id, { shape: e.target.value as CalloutShape })} className="h-7 w-[72px] rounded border border-gray-200 px-2 text-sm">
+          {CALLOUT_SHAPES.map((s) => (<option key={s.value} value={s.value}>{s.label}</option>))}
+        </select>
+      </div>
+      <div className="flex items-center justify-between gap-2 py-1">
+        <span className="text-sm text-gray-600">背景色</span>
+        <div className="w-[72px]"><ColorPicker value={c.background ?? "#ffffff"} onChange={(v) => updateCallout(id, { background: v })} trigger="🖊" title="吹き出しの背景色" noFill /></div>
+      </div>
+
+      {/* ===== その他 ===== */}
+      <GroupHeader>その他</GroupHeader>
+      <button onClick={() => updateCallout(id, { checkbox: c.checkbox === undefined ? false : undefined })}
+        className={`flex w-full items-center justify-center gap-2 rounded border py-1 text-sm hover:bg-gray-50 ${c.checkbox !== undefined ? "border-green-500 bg-green-50 text-green-700" : "border-gray-200 text-gray-700"}`}>
+        {c.checkbox !== undefined ? "☑ チェックボックスを外す" : "☐ チェックボックスを追加"}
+      </button>
+      <div className="mb-1 mt-2 text-xs text-gray-500">アイコン</div>
+      <div className="grid grid-cols-11 gap-0.5">
+        {ICONS.map((ic) => (
+          <button key={ic} onClick={() => updateCallout(id, { icon: c.icon === ic ? undefined : ic })}
+            className={`flex h-6 items-center justify-center rounded border text-sm hover:bg-gray-50 ${c.icon === ic ? "border-blue-500 bg-blue-50" : "border-gray-200"}`}
+            title="クリックで先頭にアイコンを表示（再クリックで解除）">
+            {ic}
+          </button>
         ))}
       </div>
-      <div className="mb-1 text-sm text-gray-600">枠線色</div>
-      <div className="mb-3 flex flex-wrap gap-1">
-        {PALETTE.map((col) => (
-          <button key={col} onClick={() => updateCallout(id, { color: col })} className={`h-7 w-7 rounded-full border-2 ${c.color === col ? "border-gray-800" : "border-transparent"}`} style={{ background: col }} />
-        ))}
+      <div className="mt-2 flex gap-1">
+        <label className="flex-1 cursor-pointer rounded border border-gray-200 py-1 text-center text-sm hover:bg-gray-50">
+          画像を挿入
+          <input type="file" accept="image/*" className="hidden" onChange={onPickImage} />
+        </label>
+        {c.image && (
+          <button onClick={() => updateCallout(id, { image: undefined })} className="rounded border border-red-200 px-2 py-1 text-sm text-red-600 hover:bg-red-50">削除</button>
+        )}
       </div>
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <span className="text-sm text-gray-600">文字サイズ</span>
-        <input type="range" min={10} max={28} value={fs} onChange={(e) => updateCallout(id, { fontSize: Number(e.target.value) })} className="w-28" />
-        <span className="w-6 text-right text-xs text-gray-500">{fs}</span>
-      </div>
-      <p className="mb-3 text-xs text-gray-400">本体ドラッグで移動、四隅でサイズ変更、しっぽの先端ハンドルで吹き出し元を変更できます。</p>
-      <button onClick={() => removeCallout(id)} className="w-full rounded border border-red-200 py-1.5 text-sm text-red-600 hover:bg-red-50">
+      {c.image && (
+        <div className="mt-2 flex items-center gap-2">
+          <span className="whitespace-nowrap text-sm text-gray-600">画像サイズ</span>
+          <input type="range" min={0.25} max={5} step={0.05} value={c.image.scale ?? 1}
+            onChange={(e) => updateCallout(id, { image: { ...c.image!, scale: Number(e.target.value) } })} className="flex-1" />
+          <span className="w-10 text-right text-xs text-gray-500">{Math.round((c.image.scale ?? 1) * 100)}%</span>
+        </div>
+      )}
+      <input value={c.url ?? ""} placeholder="URL (https://...)" onChange={(e) => updateCallout(id, { url: e.target.value || undefined })}
+        className="mt-2 w-full rounded border border-gray-200 px-2 py-1 text-xs focus:border-blue-500 focus:outline-none" />
+
+      <button onClick={() => updateCallout(id, { runs: undefined, checkbox: undefined, icon: undefined, url: undefined, image: undefined, color: "#000000", background: "#ffffff", shape: "round", fontSize: undefined })}
+        className="mt-4 w-full rounded border border-gray-200 py-1 text-xs text-gray-600 hover:bg-gray-50">
+        スタイルをリセット
+      </button>
+      <button onClick={() => removeCallout(id)} className="mt-2 w-full rounded border border-red-200 py-1 text-xs text-red-600 hover:bg-red-50">
         吹き出しを削除
       </button>
     </aside>
@@ -255,10 +336,15 @@ export default function StylePanel() {
   const prependIcon = useMapStore((s) => s.prependIcon);
   const toggleCheckbox = useMapStore((s) => s.toggleCheckbox);
   const setNodeImage = useMapStore((s) => s.setNodeImage);
+  const setNodeImageScale = useMapStore((s) => s.setNodeImageScale);
   const setNodeUrl = useMapStore((s) => s.setNodeUrl);
   const editingId = useMapStore((s) => s.editingId);
   const editingSel = useMapStore((s) => s.editingSel);
   const applyRunStyle = useMapStore((s) => s.applyRunStyle);
+
+  // 文字サイズ手入力用の下書き。範囲外の途中打鍵で値が巻き戻らないようにする。
+  const [fsDraft, setFsDraft] = useState<string | null>(null);
+  useEffect(() => { setFsDraft(null); }, [selectedIds[0]]);
 
   const onPickImage = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -281,8 +367,8 @@ export default function StylePanel() {
 
   if (!selectedIds.length) {
     return (
-      <aside className="w-64 shrink-0 border-l border-black/10 p-4 text-sm text-gray-400">
-        ノードを選択するとスタイルを編集できます。複数選択して「枠で囲む」も可能です。
+      <aside className="w-64 shrink-0 whitespace-nowrap border-l border-black/10 px-1 py-4 text-[11.5px] text-gray-400">
+        ノードを選択するとスタイルを編集できます。
       </aside>
     );
   }
@@ -332,16 +418,25 @@ export default function StylePanel() {
       <div className={row}>
         <span className="whitespace-nowrap text-sm text-gray-600">文字サイズ</span>
         <div className="flex items-center gap-2">
-          <input type="range" min={11} max={28} value={Math.min(28, Math.max(11, fontSize))} onChange={(e) => apply({ fontSize: Number(e.target.value) })} className="w-20" />
+          <input type="range" min={11} max={40} value={Math.min(40, Math.max(11, fontSize))} onChange={(e) => apply({ fontSize: Number(e.target.value) })} className="w-20" />
           <input
             type="number"
             min={8}
-            max={96}
-            value={fontSize}
+            max={40}
+            value={fsDraft ?? fontSize}
             onChange={(e) => {
+              setFsDraft(e.target.value);
               const v = Number(e.target.value);
-              if (Number.isFinite(v) && v >= 8 && v <= 96) apply({ fontSize: v });
+              if (Number.isFinite(v) && v >= 8 && v <= 40) apply({ fontSize: v });
             }}
+            onBlur={() => {
+              if (fsDraft !== null) {
+                const v = Math.round(Number(fsDraft));
+                if (fsDraft.trim() !== "" && Number.isFinite(v)) apply({ fontSize: Math.min(40, Math.max(8, v)) });
+                setFsDraft(null);
+              }
+            }}
+            onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
             className="w-14 rounded border border-gray-200 px-1.5 py-1 text-xs focus:border-blue-500 focus:outline-none"
           />
         </div>
@@ -372,7 +467,7 @@ export default function StylePanel() {
       <GroupHeader>ノード</GroupHeader>
       <div className={row}>
         <span className="text-sm text-gray-600">形状</span>
-        <select value={shape} onChange={(e) => apply({ shape: e.target.value as NodeStyle["shape"] })} className="rounded border border-gray-200 px-2 py-1 text-sm">
+        <select value={shape} onChange={(e) => apply({ shape: e.target.value as NodeStyle["shape"] })} className="h-7 w-[72px] rounded border border-gray-200 px-2 text-sm">
           {SHAPES.map((s) => (
             <option key={s.value} value={s.value}>{s.label}</option>
           ))}
@@ -380,7 +475,7 @@ export default function StylePanel() {
       </div>
       <div className={row}>
         <span className="text-sm text-gray-600">背景色</span>
-        <div className="w-24"><ColorPicker value={bg} onChange={(v) => apply({ background: v })} trigger="🖊" title="背景色（塗り）" noFill /></div>
+        <div className="w-[72px]"><ColorPicker value={bg} onChange={(v) => apply({ background: v })} trigger="🖊" title="背景色（塗り）" noFill /></div>
       </div>
 
       {/* ===== その他（便利機能） ===== */}
@@ -417,6 +512,21 @@ export default function StylePanel() {
           </button>
         )}
       </div>
+      {node.image && (
+        <div className="mt-2 flex items-center gap-2">
+          <span className="whitespace-nowrap text-sm text-gray-600">画像サイズ</span>
+          <input
+            type="range"
+            min={0.25}
+            max={5}
+            step={0.05}
+            value={node.image.scale ?? 1}
+            onChange={(e) => selectedIds.forEach((id) => setNodeImageScale(id, Number(e.target.value)))}
+            className="flex-1"
+          />
+          <span className="w-10 text-right text-xs text-gray-500">{Math.round((node.image.scale ?? 1) * 100)}%</span>
+        </div>
+      )}
       <input
         type="url"
         value={node.url ?? ""}

@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMapStore } from "@/lib/store/mapStore";
-import { layoutMindMap, computeBoundaryRects, computeRelationPaths, computeSummaryBraces, measureNode, wrapRuns, previewConnectorPath, effectiveLayoutType, isSiblingStackVertical, type LaidOutNode } from "@/lib/editor/layout";
+import { layoutMindMap, computeBoundaryRects, computeRelationPaths, computeSummaryBraces, measureNode, measureLine, wrapRuns, previewConnectorPath, effectiveLayoutType, isSiblingStackVertical, type LaidOutNode } from "@/lib/editor/layout";
 import { getTheme } from "@/lib/editor/themes";
-import type { MindNode, NodeStyle } from "@/lib/editor/types";
+import type { MindNode, NodeStyle, TextRun } from "@/lib/editor/types";
 import { docRoots } from "@/lib/editor/types";
+import { getRuns } from "@/lib/editor/runs";
 import type { RemoteFocus, RemoteCursor } from "./EditorShell";
 import RichEditor from "./RichEditor";
 
@@ -68,7 +69,20 @@ function radiusFor(shape: string, h: number): number {
 
 // 吹き出し: rounded rect body + triangular tail pointing from the nearest box edge to (tipX,tipY).
 // The tail base is centered on the perpendicular foot of the tip on whichever edge is nearest.
-function calloutShape(x: number, y: number, w: number, h: number, tipX: number, tipY: number) {
+// 雲形（スキャロップ）の輪郭を二次ベジェのこぶで生成。
+function cloudBody(x: number, y: number, w: number, h: number) {
+  const bump = 8;
+  const nbH = Math.max(2, Math.round(w / 28));
+  const nbV = Math.max(1, Math.round(h / 28));
+  let p = `M${x},${y}`;
+  for (let i = 0; i < nbH; i++) { const x1 = x + (w * i) / nbH, x2 = x + (w * (i + 1)) / nbH; p += ` Q${(x1 + x2) / 2},${y - bump} ${x2},${y}`; }
+  for (let i = 0; i < nbV; i++) { const y1 = y + (h * i) / nbV, y2 = y + (h * (i + 1)) / nbV; p += ` Q${x + w + bump},${(y1 + y2) / 2} ${x + w},${y2}`; }
+  for (let i = 0; i < nbH; i++) { const x1 = x + w - (w * i) / nbH, x2 = x + w - (w * (i + 1)) / nbH; p += ` Q${(x1 + x2) / 2},${y + h + bump} ${x2},${y + h}`; }
+  for (let i = 0; i < nbV; i++) { const y1 = y + h - (h * i) / nbV, y2 = y + h - (h * (i + 1)) / nbV; p += ` Q${x - bump},${(y1 + y2) / 2} ${x},${y2}`; }
+  return p + " Z";
+}
+
+function calloutShape(x: number, y: number, w: number, h: number, tipX: number, tipY: number, shape: "round" | "rect" | "oval" | "cloud" = "round") {
   const r = 10;
   const cx = x + w / 2;
   const cy = y + h / 2;
@@ -91,8 +105,16 @@ function calloutShape(x: number, y: number, w: number, h: number, tipX: number, 
     b1x = ex - baseW / 2; b1y = ey;
     b2x = ex + baseW / 2; b2y = ey;
   }
-  // body outline (clockwise from top-left)
-  const body = `M${x + r},${y} L${x + w - r},${y} Q${x + w},${y} ${x + w},${y + r} L${x + w},${y + h - r} Q${x + w},${y + h} ${x + w - r},${y + h} L${x + r},${y + h} Q${x},${y + h} ${x},${y + h - r} L${x},${y + r} Q${x},${y} ${x + r},${y} Z`;
+  // body outline by shape
+  const rxE = w / 2, ryE = h / 2;
+  const body =
+    shape === "rect"
+      ? `M${x},${y} L${x + w},${y} L${x + w},${y + h} L${x},${y + h} Z`
+      : shape === "oval"
+      ? `M${x},${cy} A${rxE},${ryE} 0 1 1 ${x + w},${cy} A${rxE},${ryE} 0 1 1 ${x},${cy} Z`
+      : shape === "cloud"
+      ? cloudBody(x, y, w, h)
+      : `M${x + r},${y} L${x + w - r},${y} Q${x + w},${y} ${x + w},${y + r} L${x + w},${y + h - r} Q${x + w},${y + h} ${x + w - r},${y + h} L${x + r},${y + h} Q${x},${y + h} ${x},${y + h - r} L${x},${y + r} Q${x},${y} ${x + r},${y} Z`;
   // tail (filled triangle, drawn separately so the body's rounded corners stay clean)
   const tail = `M${b1x},${b1y} L${tipX},${tipY} L${b2x},${b2y} Z`;
   return { body, tail };
@@ -198,19 +220,26 @@ export default function MindMapCanvas({
   const relationSelectedId = useMapStore((s) => s.relationSelectedId);
   const summarySelectedId = useMapStore((s) => s.summarySelectedId);
   const calloutSelectedId = useMapStore((s) => s.calloutSelectedId);
+  const selectedCalloutIds = useMapStore((s) => s.selectedCalloutIds);
+  const setRegionSelection = useMapStore((s) => s.setRegionSelection);
   const selectCallout = useMapStore((s) => s.selectCallout);
   const setCalloutTransient = useMapStore((s) => s.setCalloutTransient);
   const updateCallout = useMapStore((s) => s.updateCallout);
+  const setNodeImageScaleTransient = useMapStore((s) => s.setNodeImageScaleTransient);
+  const setViewCenter = useMapStore((s) => s.setViewCenter);
   const linkingFrom = useMapStore((s) => s.linkingFrom);
   const selectRelation = useMapStore((s) => s.selectRelation);
   const selectSummary = useMapStore((s) => s.selectSummary);
   const editingId = useMapStore((s) => s.editingId);
   const select = useMapStore((s) => s.select);
-  const setSelection = useMapStore((s) => s.setSelection);
   const selectBoundary = useMapStore((s) => s.selectBoundary);
   const startEditing = useMapStore((s) => s.startEditing);
+  const startEditingCallout = useMapStore((s) => s.startEditingCallout);
   const addChild = useMapStore((s) => s.addChild);
   const addSibling = useMapStore((s) => s.addSibling);
+  const setRichTransient = useMapStore((s) => s.setRichTransient);
+  const commitRich = useMapStore((s) => s.commitRich);
+  const setEditingSel = useMapStore((s) => s.setEditingSel);
   const deleteNode = useMapStore((s) => s.deleteNode);
   const beginInteraction = useMapStore((s) => s.beginInteraction);
   const setNodeOffset = useMapStore((s) => s.setNodeOffset);
@@ -251,6 +280,12 @@ export default function MindMapCanvas({
   const vpRef = useRef(vp);
   const nodesRef = useRef(nodes);
 
+  // 可視領域の中心(content 座標)をストアへ公開。吹き出し/フローティング追加時の配置に使う。
+  useEffect(() => {
+    if (viewSize.w === 0) return;
+    setViewCenter((viewSize.w / 2 - vp.tx) / vp.scale, (viewSize.h / 2 - vp.ty) / vp.scale);
+  }, [vp, viewSize, setViewCenter]);
+
   const pan = useRef({ active: false, moved: false, sx: 0, sy: 0, ox: 0, oy: 0 });
   const marquee = useRef({ active: false });
   const [marqueeRect, setMarqueeRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
@@ -259,6 +294,8 @@ export default function MindMapCanvas({
   type DropInfo = { targetId: string; mode: "child" | "before" | "after"; line: { x1: number; y1: number; x2: number; y2: number } | null };
   const [dropInfo, setDropInfo] = useState<DropInfo | null>(null);
   const dropInfoRef = useRef<DropInfo | null>(null);
+  // dragging the resize handle on a node's image (changes node.image.scale)
+  const imgResize = useRef<{ kind: "node" | "callout"; id: string; sx: number; scale0: number; baseW: number; active: boolean } | null>(null);
   // dragging a relation's curve control handle to adjust its angle
   const relDrag = useRef<
     | { id: string; kind: "bend"; midX: number; midY: number; active: boolean }
@@ -269,7 +306,7 @@ export default function MindMapCanvas({
   type CalloutDragKind = "move" | "tip" | "nw" | "ne" | "sw" | "se";
   const calloutDrag = useRef<{ id: string; kind: CalloutDragKind; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; otipX: number; otipY: number; active: boolean } | null>(null);
   // inline editing of a summary / relation / callout label
-  const [labelEdit, setLabelEdit] = useState<{ kind: "summary" | "relation" | "callout"; id: string; x: number; y: number; value: string } | null>(null);
+  const [labelEdit, setLabelEdit] = useState<{ kind: "summary" | "relation"; id: string; x: number; y: number; value: string } | null>(null);
   // throttle for broadcasting our live cursor position (~50ms)
   const lastCursorSent = useRef(0);
 
@@ -380,6 +417,15 @@ export default function MindMapCanvas({
   // global pointer move/up so drags keep working outside elements
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
+      if (imgResize.current) {
+        const ir = imgResize.current;
+        if (!ir.active) { ir.active = true; beginInteraction(); }
+        const dx = (e.clientX - ir.sx) / vpRef.current.scale; // content-space horizontal delta
+        const next = Math.round(Math.max(0.25, Math.min(5, ir.scale0 + (ir.baseW > 0 ? dx / ir.baseW : 0))) * 100) / 100;
+        if (ir.kind === "callout") useMapStore.getState().setCalloutImageScaleTransient(ir.id, next);
+        else setNodeImageScaleTransient(ir.id, next);
+        return;
+      }
       if (calloutDrag.current) {
         const cd = calloutDrag.current;
         if (!cd.active) {
@@ -456,6 +502,10 @@ export default function MindMapCanvas({
       }
     };
     const onUp = () => {
+      if (imgResize.current) {
+        imgResize.current = null; // beginInteraction で履歴は1ステップ済み
+        return;
+      }
       if (calloutDrag.current) {
         const cd = calloutDrag.current;
         calloutDrag.current = null;
@@ -504,7 +554,11 @@ export default function MindMapCanvas({
           const ids = nodesRef.current
             .filter((n) => n.x >= x0 && n.x <= x1 && n.y >= y0 && n.y <= y1)
             .map((n) => n.id);
-          if (ids.length) setSelection(ids);
+          // 吹き出しも範囲内（本体中心が矩形内）なら選択対象に含める
+          const calloutIds = (useMapStore.getState().doc.callouts ?? [])
+            .filter((c) => { const cx = c.x + c.w / 2, cy = c.y + c.h / 2; return cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1; })
+            .map((c) => c.id);
+          if (ids.length || calloutIds.length) setRegionSelection(ids, calloutIds);
           else select(null); // also clears boundary/relation/summary/callout (see store)
         } else {
           // plain click on empty canvas: unfocus everything
@@ -544,8 +598,10 @@ export default function MindMapCanvas({
         e.preventDefault();
         const ids: string[] = [];
         const walk = (n: MindNode) => { ids.push(n.id); n.children.forEach(walk); };
-        for (const root of docRoots(useMapStore.getState().doc)) walk(root);
-        useMapStore.getState().setSelection(ids);
+        const d = useMapStore.getState().doc;
+        for (const root of docRoots(d)) walk(root);
+        const calloutIds = (d.callouts ?? []).map((c) => c.id);
+        useMapStore.getState().setRegionSelection(ids, calloutIds);
         return;
       }
       if (typing) return;
@@ -579,14 +635,18 @@ export default function MindMapCanvas({
           st.removeSummary(st.summarySelectedId);
           return;
         }
-        if (st.calloutSelectedId) {
+        if (st.calloutSelectedId && !st.selectedCalloutIds.length && !st.selectedIds.length) {
           e.preventDefault();
           st.removeCallout(st.calloutSelectedId);
           return;
         }
-        if (st.selectedIds.length) {
+        if (st.selectedIds.length || st.selectedCalloutIds.length) {
           e.preventDefault();
-          [...st.selectedIds].forEach((id) => deleteNode(id));
+          if (st.selectedIds.length === 1 && !st.selectedCalloutIds.length) {
+            deleteNode(st.selectedIds[0]); // 単一ノードは親へフォーカス移動（従来動作）
+          } else {
+            st.deleteSelection(st.selectedIds, st.selectedCalloutIds); // 複数/吹き出し含む→1回の履歴でまとめて削除
+          }
           return;
         }
       }
@@ -694,6 +754,7 @@ export default function MindMapCanvas({
   };
 
   const editingNode = editingId ? nodes.find((n) => n.id === editingId) : null;
+  const editingCallout = editingId ? (doc.callouts ?? []).find((c) => c.id === editingId) : null;
 
   // Document-level paste: works even when no input is focused (a node is just selected).
   //  - image in clipboard => attach to the selected/edited node
@@ -710,14 +771,19 @@ export default function MindMapCanvas({
       const imgItem = Array.from(cd.items).find((it) => it.type.startsWith("image/"));
       if (imgItem) {
         const file = imgItem.getAsFile();
-        const targetId = st.editingId ?? st.selectedIds[st.selectedIds.length - 1] ?? null;
-        if (file && targetId) {
+        const calloutId = st.calloutSelectedId; // 吹き出し選択中はそちらへ
+        const nodeId = calloutId ? null : (st.editingId ?? st.selectedIds[st.selectedIds.length - 1] ?? null);
+        if (file && (calloutId || nodeId)) {
           e.preventDefault();
           const reader = new FileReader();
           reader.onload = () => {
             const src = String(reader.result);
             const im = new Image();
-            im.onload = () => useMapStore.getState().setNodeImage(targetId, { src, w: im.naturalWidth, h: im.naturalHeight });
+            im.onload = () => {
+              const image = { src, w: im.naturalWidth, h: im.naturalHeight };
+              if (calloutId) useMapStore.getState().updateCallout(calloutId, { image });
+              else useMapStore.getState().setNodeImage(nodeId!, image);
+            };
             im.src = src;
           };
           reader.readAsDataURL(file);
@@ -849,7 +915,7 @@ export default function MindMapCanvas({
                   />
                 )}
                 {st.shape === "underline" ? (
-                  <line x1={x} y1={n.y + n.height / 2} x2={x + n.width} y2={n.y + n.height / 2} stroke={st.border} strokeWidth={3} />
+                  <line x1={x} y1={n.y + n.height / 2} x2={x + n.width} y2={n.y + n.height / 2} stroke={st.border} strokeWidth={2} />
                 ) : (
                   <rect
                     x={x}
@@ -864,6 +930,24 @@ export default function MindMapCanvas({
                 )}
                 {displayImgW > 1 && (
                   <image href={n.node.image!.src} x={imgX} y={contentTop} width={displayImgW} height={displayImgH} preserveAspectRatio="xMidYMid meet" />
+                )}
+                {/* 画像リサイズハンドル（選択時に画像右下に表示。掴んでドラッグで拡大縮小） */}
+                {selected && displayImgW > 1 && (
+                  <rect
+                    x={imgX + displayImgW - 5}
+                    y={contentTop + displayImgH - 5}
+                    width={10}
+                    height={10}
+                    fill="#ffffff"
+                    stroke="#3b82f6"
+                    strokeWidth={1.5}
+                    style={{ cursor: "nwse-resize" }}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      const scale0 = n.node.image!.scale ?? 1;
+                      imgResize.current = { kind: "node", id: n.id, sx: e.clientX, scale0, baseW: displayImgW / scale0, active: false };
+                    }}
+                  />
                 )}
                 {/* interactive checkbox at the node's left — click to toggle checked/unchecked */}
                 {n.node.checkbox !== undefined && (() => {
@@ -949,11 +1033,11 @@ export default function MindMapCanvas({
                 {/* プレーン: ノード単位の下線 / 取り消し線（各行に明示線） */}
                 {editingId !== n.id && mc.hasText && !n.node.runs?.length && (n.node.style?.underline || n.node.style?.strike) && (() => {
                   const lineStartX = n.x - n.width / 2 + 16 + mc.cbW;
-                  const w = mc.textW;
                   const sw = Math.max(1, st.fontSize / 14);
                   const line0CenterY = textCenterY - (lines.length - 1) * st.fontSize * 0.7;
                   return lines.map((_, i) => {
                     const cy = line0CenterY + i * st.fontSize * 1.4;
+                    const w = mc.lineWidths[i] ?? mc.textW; // 行ごとの実幅でテキスト分のみ描画
                     return (
                       <g key={`dec-${i}`}>
                         {n.node.style?.underline && (
@@ -1003,7 +1087,7 @@ export default function MindMapCanvas({
                     <g onPointerDown={(e) => { e.stopPropagation(); toggleCollapse(n.id); }} style={{ cursor: "pointer" }}>
                       <circle cx={tcx} cy={tcy} r={8} fill="#ffffff" stroke={st.border} strokeWidth={1.5} />
                       <text x={tcx} y={tcy} textAnchor="middle" dominantBaseline="central" fontSize={12} fill="#374151">
-                        {n.node.collapsed ? "+" : "−"}
+                        {n.node.collapsed ? n.node.children.length : "−"}
                       </text>
                     </g>
                   );
@@ -1186,11 +1270,23 @@ export default function MindMapCanvas({
           {/* 吹き出し: PowerPoint-style free annotation. Drag body to move, corners to resize,
               tip handle to redirect the tail. Lives outside the node tree entirely. */}
           {(doc.callouts ?? []).map((c) => {
-            const sel = c.id === calloutSelectedId;
-            const shape = calloutShape(c.x, c.y, c.w, c.h, c.tipX, c.tipY);
+            const sel = c.id === calloutSelectedId || selectedCalloutIds.includes(c.id);
+            const shape = calloutShape(c.x, c.y, c.w, c.h, c.tipX, c.tipY, c.shape ?? "round");
             const fill = c.background ?? "#fef9c3";
             const stroke = c.color ?? "#a16207";
             const fs = c.fontSize ?? 14;
+            // 画像の表示矩形（contain×倍率）。IIFE とリサイズハンドルで共有。
+            const imgGeom = (() => {
+              if (!c.image || c.image.w <= 0) return null;
+              const pad = 10;
+              const innerW = Math.max(4, c.w - pad * 2);
+              const innerTop = c.y + pad, innerBottom = c.y + c.h - pad;
+              const hasTxt = !!(c.text || c.icon);
+              const maxH = hasTxt ? (innerBottom - innerTop) * 0.6 : innerBottom - innerTop;
+              const r = Math.max(0, Math.min(innerW / c.image.w, maxH / c.image.h)) * (c.image.scale ?? 1);
+              const iw = c.image.w * r, ih = c.image.h * r;
+              return { x: c.x + c.w / 2 - iw / 2, y: innerTop, w: iw, h: ih };
+            })();
             const startDrag = (e: React.PointerEvent, kind: CalloutDragKind) => {
               e.stopPropagation();
               calloutDrag.current = {
@@ -1201,6 +1297,7 @@ export default function MindMapCanvas({
             };
             return (
               <g key={c.id} onPointerDown={(e) => { e.stopPropagation(); selectCallout(c.id); }}>
+                {imgGeom && <clipPath id={`co-clip-${c.id}`}><path d={shape.body} /></clipPath>}
                 <path d={shape.tail} fill={fill} stroke={stroke} strokeWidth={1.5} />
                 <path
                   d={shape.body}
@@ -1211,32 +1308,85 @@ export default function MindMapCanvas({
                   onPointerDown={(e) => { selectCallout(c.id); startDrag(e, "move"); }}
                   onDoubleClick={(e) => {
                     e.stopPropagation();
-                    setLabelEdit({ kind: "callout", id: c.id, x: c.x + c.w / 2, y: c.y + c.h / 2, value: c.text });
+                    startEditingCallout(c.id);
                   }}
                 />
-                {labelEdit?.id !== c.id && (() => {
-                  const cx = c.x + c.w / 2;
-                  const clines = (c.text || "吹き出し").split("\n");
-                  const clh = fs * 1.3;
+                {(() => {
+                  const pad = 10;
+                  const cxC = c.x + c.w / 2;
+                  const innerW = Math.max(4, c.w - pad * 2);
+                  const innerTop = c.y + pad, innerBottom = c.y + c.h - pad;
+                  const hasText = !!(c.text || c.icon);
+                  const els: React.ReactNode[] = [];
+                  let textCenterY = c.y + c.h / 2;
+                  if (imgGeom && c.image) {
+                    els.push(<image key="img" href={c.image.src} x={imgGeom.x} y={imgGeom.y} width={imgGeom.w} height={imgGeom.h} preserveAspectRatio="xMidYMid meet" clipPath={`url(#co-clip-${c.id})`} />);
+                    // テキストは枠内に収める（画像が大きくクリップされても押し出されないよう高さを上限）
+                    if (hasText) { const ihCap = Math.min(imgGeom.h, innerBottom - innerTop); textCenterY = (imgGeom.y + ihCap + innerBottom) / 2; }
+                  }
+                  if (hasText && editingId !== c.id) {
+                    // runs を行ごと・装飾セグメントごとに描画（文字単位リッチテキスト）。
+                    // 下線/取消線は SVG text-decoration が central baseline でずれるため明示 line で描く。
+                    const runs = getRuns(c);
+                    const lines: { text: string; r: TextRun }[][] = [[]];
+                    for (const rn of runs) {
+                      const parts = rn.text.split("\n");
+                      parts.forEach((p, i) => { if (i > 0) lines.push([]); if (p) lines[lines.length - 1].push({ text: p, r: rn }); });
+                    }
+                    const clh = fs * 1.3;
+                    lines.forEach((segs, i) => {
+                      const lineY = textCenterY + (i - (lines.length - 1) / 2) * clh;
+                      const iconStr = i === 0 && c.icon ? c.icon + " " : "";
+                      const iconW = iconStr ? measureLine(iconStr, fs, 400) : 0;
+                      const segW = segs.map((s) => measureLine(s.text, fs, s.r.bold ? 700 : 400));
+                      const total = iconW + segW.reduce((a, b) => a + b, 0);
+                      let x = cxC - total / 2;
+                      if (iconStr) {
+                        els.push(<text key={`ic-${i}`} x={x} y={lineY} dominantBaseline="central" fontSize={fs} fill="#1f2937" fontFamily={fontFamily} style={{ pointerEvents: "none", userSelect: "none" }}>{iconStr}</text>);
+                        x += iconW;
+                      }
+                      segs.forEach((s, j) => {
+                        const w = segW[j];
+                        const col = s.r.color ?? "#1f2937";
+                        els.push(
+                          <text key={`t-${i}-${j}`} x={x} y={lineY} dominantBaseline="central" fontSize={fs} fill={col} fontFamily={fontFamily}
+                            fontWeight={s.r.bold ? 700 : undefined} fontStyle={s.r.italic ? "italic" : undefined}
+                            style={{ pointerEvents: "none", userSelect: "none" }}>{s.text}</text>
+                        );
+                        const sw = Math.max(1, fs / 14);
+                        if (s.r.underline) els.push(<line key={`u-${i}-${j}`} x1={x} y1={lineY + fs * 0.42} x2={x + w} y2={lineY + fs * 0.42} stroke={col} strokeWidth={sw} />);
+                        if (s.r.strike) els.push(<line key={`s-${i}-${j}`} x1={x} y1={lineY} x2={x + w} y2={lineY} stroke={col} strokeWidth={sw} />);
+                        x += w;
+                      });
+                    });
+                  }
+                  return <>{els}</>;
+                })()}
+                {c.checkbox !== undefined && (
+                  <g onPointerDown={(e) => { e.stopPropagation(); updateCallout(c.id, { checkbox: !c.checkbox }); }} style={{ cursor: "pointer" }}>
+                    <rect x={c.x + 8} y={c.y + 8} width={fs} height={fs} rx={3} fill={c.checkbox ? "#16a34a" : "#ffffff"} stroke={c.checkbox ? "#16a34a" : "#9ca3af"} strokeWidth={1.5} />
+                    {c.checkbox && <path d={`M${c.x + 8 + fs * 0.24},${c.y + 8 + fs * 0.52} l${fs * 0.18},${fs * 0.2} l${fs * 0.36},${-fs * 0.46}`} fill="none" stroke="#ffffff" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />}
+                  </g>
+                )}
+                {c.url && (() => {
+                  const ux = c.x + c.w - 10, uy = c.y + 10, url = c.url;
                   return (
-                    <text
-                      x={cx}
-                      y={c.y + c.h / 2}
-                      textAnchor="middle"
-                      dominantBaseline="central"
-                      fontSize={fs}
-                      fill={c.color ?? "#1f2937"}
-                      fontFamily={fontFamily}
-                      style={{ pointerEvents: "none", userSelect: "none" }}
-                    >
-                      {clines.map((ln, i) => (
-                        <tspan key={i} x={cx} dy={i === 0 ? -(clines.length - 1) * clh / 2 : clh}>
-                          {ln || " "}
-                        </tspan>
-                      ))}
-                    </text>
+                    <g onPointerDown={(e) => { e.stopPropagation(); const safe = /^https?:\/\//i.test(url) ? url : `https://${url}`; window.open(safe, "_blank", "noopener,noreferrer"); }} style={{ cursor: "pointer" }}>
+                      <title>{url}</title>
+                      <circle cx={ux} cy={uy} r={7} fill="#ffffff" stroke="#3b82f6" strokeWidth={1.5} />
+                      <path d={`M${ux - 2.5},${uy + 1} l-1.5,-1.5 a2,2 0 0 1 0,-2.8 l1.5,-1.5 M${ux + 2.5},${uy - 1} l1.5,1.5 a2,2 0 0 1 0,2.8 l-1.5,1.5 M${ux - 2},${uy + 0.5} l4,-1`} fill="none" stroke="#3b82f6" strokeWidth={1.2} strokeLinecap="round" />
+                    </g>
                   );
                 })()}
+                {sel && imgGeom && imgGeom.w > 1 && (
+                  <rect x={imgGeom.x + imgGeom.w - 5} y={imgGeom.y + imgGeom.h - 5} width={10} height={10}
+                    fill="#ffffff" stroke="#3b82f6" strokeWidth={1.5} style={{ cursor: "nwse-resize" }}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      const scale0 = c.image!.scale ?? 1;
+                      imgResize.current = { kind: "callout", id: c.id, sx: e.clientX, scale0, baseW: imgGeom.w / scale0, active: false };
+                    }} />
+                )}
                 {sel && (
                   <>
                     {/* 4 corner resize handles */}
@@ -1280,8 +1430,7 @@ export default function MindMapCanvas({
       {labelEdit && (() => {
         const commit = () => {
           if (labelEdit.kind === "summary") updateSummary(labelEdit.id, { label: labelEdit.value });
-          else if (labelEdit.kind === "relation") updateRelation(labelEdit.id, { label: labelEdit.value });
-          else updateCallout(labelEdit.id, { text: labelEdit.value });
+          else updateRelation(labelEdit.id, { label: labelEdit.value });
           setLabelEdit(null);
         };
         const common = {
@@ -1291,20 +1440,6 @@ export default function MindMapCanvas({
           onBlur: commit,
           style: { left: vp.tx + labelEdit.x * vp.scale, top: vp.ty + labelEdit.y * vp.scale, width: 140 },
         };
-        if (labelEdit.kind === "callout") {
-          return (
-            <textarea
-              {...common}
-              rows={Math.max(2, labelEdit.value.split("\n").length)}
-              onKeyDown={(e) => {
-                // Enter = 改行（テキストエリア既定）。確定は Esc またはフォーカス外し。
-                if (e.key === "Escape") commit();
-                e.stopPropagation();
-              }}
-              className="absolute z-20 -translate-x-1/2 -translate-y-1/2 resize-none rounded border-2 border-blue-500 bg-white px-1 py-0.5 text-center text-sm leading-tight outline-none"
-            />
-          );
-        }
         return (
           <input
             {...common}
@@ -1323,7 +1458,13 @@ export default function MindMapCanvas({
         // 太字/斜体/下線/色が正しく見え、キャレットも一致する。IME/キャレット復元は RichEditor 内で処理。
         <RichEditor
           key={editingNode.id}
-          node={editingNode.node}
+          target={editingNode.node}
+          onTransient={(text, runs) => setRichTransient(editingNode.id, text, runs)}
+          onCommit={(text, runs) => commitRich(editingNode.id, text, runs)}
+          onSelectionChange={setEditingSel}
+          onEnter={() => addSibling(editingNode.id)}
+          onTab={() => addChild(editingNode.id)}
+          onExit={() => startEditing(null)}
           className="absolute z-10 overflow-hidden rounded-lg border-2 border-blue-500 px-2 py-1 text-left leading-tight outline-none"
           style={{
             left: vp.tx + (editingNode.x - editingNode.width / 2) * vp.scale,
@@ -1336,6 +1477,32 @@ export default function MindMapCanvas({
             background: resolvedStyle(editingNode, theme).background,
             color: resolvedStyle(editingNode, theme).color,
             caretColor: resolvedStyle(editingNode, theme).color,
+            whiteSpace: "pre-wrap",
+            overflowWrap: "break-word",
+            boxSizing: "border-box",
+          }}
+        />
+      ) : null}
+
+      {editingCallout ? (
+        <RichEditor
+          key={editingCallout.id}
+          target={editingCallout}
+          onTransient={(text, runs) => setRichTransient(editingCallout.id, text, runs)}
+          onCommit={(text, runs) => commitRich(editingCallout.id, text, runs)}
+          onSelectionChange={setEditingSel}
+          onExit={() => startEditing(null)}
+          className="absolute z-10 flex items-center justify-center overflow-hidden rounded-lg border-2 border-blue-500 text-center leading-tight outline-none"
+          style={{
+            left: vp.tx + editingCallout.x * vp.scale,
+            top: vp.ty + editingCallout.y * vp.scale,
+            width: editingCallout.w * vp.scale,
+            height: editingCallout.h * vp.scale,
+            fontSize: (editingCallout.fontSize ?? 14) * vp.scale,
+            fontFamily,
+            background: editingCallout.background ?? "#ffffff",
+            color: "#1f2937",
+            caretColor: "#1f2937",
             whiteSpace: "pre-wrap",
             overflowWrap: "break-word",
             boxSizing: "border-box",

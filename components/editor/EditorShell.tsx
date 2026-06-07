@@ -337,7 +337,7 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
       className="flex h-screen w-screen flex-col overflow-hidden"
       style={{ background: theme.canvasBackground }}
     >
-      <div className="shrink-0">
+      <div className="shrink-0 bg-white">
         <Toolbar presenceCount={presence} />
       </div>
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -345,7 +345,7 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
           <MindMapCanvas remoteFoci={remoteFoci} remoteCursors={remoteCursors} onCursorMove={sendCursor} />
         </div>
         {/* collapsible style sidebar: a toggle tab stays pinned to the panel's left edge */}
-        <div className="relative flex shrink-0">
+        <div className="relative flex shrink-0 bg-white">
           <button
             onClick={() => setPanelOpen((v) => !v)}
             className="absolute left-0 top-3 z-40 -translate-x-full rounded-l-md border border-r-0 border-black/10 bg-white px-1 py-3 text-gray-500 shadow-sm hover:bg-gray-50"

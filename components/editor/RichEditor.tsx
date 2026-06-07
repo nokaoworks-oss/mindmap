@@ -2,8 +2,8 @@
 
 import { useEffect, useRef } from "react";
 import { useMapStore } from "@/lib/store/mapStore";
-import { getRuns } from "@/lib/editor/runs";
-import type { MindNode, TextRun } from "@/lib/editor/types";
+import { getRuns, type RichLike } from "@/lib/editor/runs";
+import type { TextRun } from "@/lib/editor/types";
 
 function escapeHtml(s: string) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -138,33 +138,33 @@ function setOffsets(root: HTMLElement, start: number, end: number) {
   } catch { /* offsets out of range — ignore */ }
 }
 
+// 汎用リッチエディタ。ノード/吹き出し/ラベル等、{id,text,runs?} を持つ任意の対象を編集できる。
+// 状態反映は呼び出し側のコールバックに委譲する（対象ごとに store アクションを差し替え可能）。
 interface Props {
-  node: MindNode;
+  target: { id: string } & RichLike;
   style: React.CSSProperties;
   className?: string;
+  onTransient: (text: string, runs: TextRun[]) => void;   // 入力中（履歴なし）
+  onCommit: (text: string, runs: TextRun[]) => void;       // 確定（履歴あり）
+  onSelectionChange: (sel: { start: number; end: number } | null) => void;
+  onEnter?: () => void;  // Enter 確定後（既定: 何もしない）
+  onTab?: () => void;    // Tab 確定後
+  onExit?: () => void;   // blur/Escape の確定後（編集モード解除など）
 }
 
-export default function RichEditor({ node, style, className }: Props) {
+export default function RichEditor({ target, style, className, onTransient, onCommit, onSelectionChange, onEnter, onTab, onExit }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const composing = useRef(false);
   const ignoreSync = useRef(false); // 自分の入力由来の store 更新は再描画しない
   const skipBlur = useRef(false);
-  const id = node.id;
-
-  const setRichTransient = useMapStore((s) => s.setRichTransient);
-  const commitRich = useMapStore((s) => s.commitRich);
-  const addChild = useMapStore((s) => s.addChild);
-  const addSibling = useMapStore((s) => s.addSibling);
-  const startEditing = useMapStore((s) => s.startEditing);
-  const setEditingSel = useMapStore((s) => s.setEditingSel);
+  const id = target.id;
 
   // 初期内容を一度だけ流し込む（uncontrolled）
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.innerHTML = runsToHtml(getRuns(node));
+    el.innerHTML = runsToHtml(getRuns(target));
     el.focus();
-    // 末尾にキャレット
     const sel = window.getSelection();
     const r = document.createRange();
     r.selectNodeContents(el);
@@ -179,12 +179,12 @@ export default function RichEditor({ node, style, className }: Props) {
     if (ignoreSync.current) { ignoreSync.current = false; return; }
     const el = ref.current;
     if (!el) return;
-    const html = runsToHtml(getRuns(node));
+    const html = runsToHtml(getRuns(target));
     if (el.innerHTML === html) return;
     const savedSel = useMapStore.getState().editingSel;
     el.innerHTML = html;
     if (savedSel) setOffsets(el, savedSel.start, savedSel.end);
-  }, [node.text, node.runs]);
+  }, [target.text, target.runs]);
 
   const serialize = () => {
     const el = ref.current;
@@ -196,7 +196,7 @@ export default function RichEditor({ node, style, className }: Props) {
     const el = ref.current;
     if (!el) return;
     const off = getOffsets(el);
-    setEditingSel(off && off.start !== off.end ? off : null);
+    onSelectionChange(off && off.start !== off.end ? off : null);
   };
 
   return (
@@ -210,39 +210,40 @@ export default function RichEditor({ node, style, className }: Props) {
         if (composing.current) return;
         ignoreSync.current = true;
         const { text, runs } = serialize();
-        setRichTransient(id, text, runs);
+        onTransient(text, runs);
       }}
       onCompositionStart={() => { composing.current = true; }}
       onCompositionEnd={() => {
         composing.current = false;
         ignoreSync.current = true;
         const { text, runs } = serialize();
-        setRichTransient(id, text, runs);
+        onTransient(text, runs);
       }}
       onKeyUp={reportSelection}
       onMouseUp={reportSelection}
       onBlur={() => {
         if (skipBlur.current) { skipBlur.current = false; return; }
         const { text, runs } = serialize();
-        commitRich(id, text, runs);
-        startEditing(null);
+        onCommit(text, runs);
+        onExit?.();
       }}
       onKeyDown={(e) => {
-        if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+        // onEnter/onTab が指定された対象（ノード）のみ Enter/Tab を横取り。
+        // 未指定（吹き出し等）は既定動作 = Enter で改行、Tab はフォーカス移動で確定。
+        if ((e.key === "Enter" && !e.shiftKey && onEnter) || (e.key === "Tab" && onTab)) {
           e.preventDefault();
           const { text, runs } = serialize();
-          commitRich(id, text, runs);
+          onCommit(text, runs);
           skipBlur.current = true;
-          if (e.key === "Tab") addChild(id);
-          else addSibling(id);
+          if (e.key === "Tab") onTab?.();
+          else onEnter?.();
         } else if (e.key === "Escape") {
           e.preventDefault();
           const { text, runs } = serialize();
-          commitRich(id, text, runs);
-          startEditing(null);
+          onCommit(text, runs);
+          onExit?.();
         }
         // Shift+Enter は preventDefault せず、ブラウザ標準の改行(<br>)に任せる
-        // （末尾改行のフィラーも自動付与され、1回目から正しく表示される）。onInput で取り込む。
         e.stopPropagation();
       }}
     />

@@ -35,7 +35,6 @@ export const LAYOUT_GROUPS: { group: string; items: { value: LayoutType; label: 
       { value: "timeline-left", label: "タイムライン(左)" },
       { value: "timeline-down", label: "タイムライン(下)" },
       { value: "timeline-up", label: "タイムライン(上)" },
-      { value: "timeline-snake", label: "時系列" },
     ],
   },
   {
@@ -79,10 +78,12 @@ export function LayoutIcon({ type, className }: { type: LayoutType; className?: 
     case "map-both":
       return (
         <svg {...common}>
-          <path d="M8 12 H6 M16 12 H18" fill="none" stroke={C} strokeWidth={1.2} />
-          {box(8.5, 9, 7, 6, "#dbeafe")}
-          {box(0, 9)}
-          {box(16, 9)}
+          <path d="M15 12 H16 M16 4 V18 M16 4 H18 M16 18 H18 M9 12 H8 M8 4 V18 M8 4 H6 M8 18 H6" fill="none" stroke={C} strokeWidth={1.2} />
+          {box(9, 9, 6, 6, "#dbeafe")}
+          {box(18, 1, 6, 6)}
+          {box(18, 15, 6, 6)}
+          {box(0, 1, 6, 6)}
+          {box(0, 15, 6, 6)}
         </svg>
       );
     case "tree-right":
@@ -135,21 +136,19 @@ export function LayoutIcon({ type, className }: { type: LayoutType; className?: 
     case "timeline":
       return (
         <svg {...common}>
-          <path d="M4 12 H21" fill="none" stroke={C} strokeWidth={1.4} />
-          {box(1, 9, 5, 6, "#dbeafe")}
-          {box(8, 4)}
-          {box(8, 14)}
-          {box(17, 9)}
+          <path d="M7 12 H9 M15 12 H17" fill="none" stroke={C} strokeWidth={1.4} />
+          {box(1, 9, 6, 6, "#dbeafe")}
+          {box(9, 9, 6, 6)}
+          {box(17, 9, 6, 6)}
         </svg>
       );
     case "timeline-down":
       return (
         <svg {...common}>
-          <path d="M12 3 V21" fill="none" stroke={C} strokeWidth={1.4} />
-          {box(9, 1, 6, 5, "#dbeafe")}
-          {box(2, 8)}
-          {box(14, 8)}
-          {box(8, 16)}
+          <path d="M12 7 V9 M12 15 V17" fill="none" stroke={C} strokeWidth={1.4} />
+          {box(9, 1, 6, 6, "#dbeafe")}
+          {box(9, 9, 6, 6)}
+          {box(9, 17, 6, 6)}
         </svg>
       );
     case "fishbone":
@@ -173,54 +172,55 @@ export function LayoutIcon({ type, className }: { type: LayoutType; className?: 
     case "tree-both":
       return (
         <svg {...common}>
-          <path d="M12 6 V18 M12 9 H16 M12 16 H16 M12 12 H8 M12 18 H8" fill="none" stroke={C} strokeWidth={1.2} />
-          {box(8.5, 1.5, 7, 6, "#dbeafe")}
-          {box(17, 6)}
-          {box(17, 13)}
-          {box(0, 9)}
-          {box(0, 15)}
+          <path d="M12 7 V19 M9 11 H15 M9 19 H15" fill="none" stroke={C} strokeWidth={1.2} />
+          {box(8, 1, 8, 6, "#dbeafe")}
+          {box(1, 8)}
+          {box(15, 8)}
+          {box(1, 16)}
+          {box(15, 16)}
         </svg>
       );
     case "org-both":
       return (
         <svg {...common}>
-          <path d="M12 6 V11 M12 13 V18 M5 11 H19 M5 11 V8 M19 11 V8 M5 13 H19 M5 13 V16 M19 13 V16" fill="none" stroke={C} strokeWidth={1.2} />
+          <path d="M12 9.5 V8 M4.5 8 H19.5 M4.5 8 V6 M12 8 V6 M19.5 8 V6 M12 14.5 V16 M4.5 16 H19.5 M4.5 16 V18 M12 16 V18 M19.5 16 V18" fill="none" stroke={C} strokeWidth={1.2} />
           {box(8.5, 9.5, 7, 5, "#dbeafe")}
-          {box(2, 4)}
-          {box(15, 4)}
-          {box(2, 16)}
-          {box(15, 16)}
+          {box(1, 1, 7, 5)}
+          {box(8.5, 1, 7, 5)}
+          {box(16, 1, 7, 5)}
+          {box(1, 18, 7, 5)}
+          {box(8.5, 18, 7, 5)}
+          {box(16, 18, 7, 5)}
         </svg>
       );
     case "timeline-left":
       return (
         <svg {...common}>
-          <path d="M3 12 H20" fill="none" stroke={C} strokeWidth={1.4} />
-          {box(18, 9, 5, 6, "#dbeafe")}
-          {box(13, 4)}
-          {box(13, 14)}
-          {box(2, 9)}
+          <path d="M7 12 H9 M15 12 H17" fill="none" stroke={C} strokeWidth={1.4} />
+          {box(17, 9, 6, 6, "#dbeafe")}
+          {box(9, 9, 6, 6)}
+          {box(1, 9, 6, 6)}
         </svg>
       );
     case "timeline-up":
       return (
         <svg {...common}>
-          <path d="M12 3 V21" fill="none" stroke={C} strokeWidth={1.4} />
-          {box(9, 18, 6, 5, "#dbeafe")}
-          {box(2, 14)}
-          {box(14, 14)}
-          {box(8, 4)}
+          <path d="M12 7 V9 M12 15 V17" fill="none" stroke={C} strokeWidth={1.4} />
+          {box(9, 17, 6, 6, "#dbeafe")}
+          {box(9, 9, 6, 6)}
+          {box(9, 1, 6, 6)}
         </svg>
       );
     case "timeline-snake":
       return (
         <svg {...common}>
-          <path d="M3 6 H21 C22 6 22 10 21 10 H3 C2 10 2 14 3 14 H21" fill="none" stroke={C} strokeWidth={1.2} />
-          {box(0.5, 4, 4, 4, "#dbeafe")}
-          {box(8, 4)}
-          {box(16, 4)}
-          {box(8, 12)}
-          {box(2, 12)}
+          <path d="M7 4 H9 M15 4 H17 M20 7 V15 M7 18 H9 M15 18 H17" fill="none" stroke={C} strokeWidth={1.2} />
+          {box(1, 1, 6, 6, "#dbeafe")}
+          {box(9, 1, 6, 6)}
+          {box(17, 1, 6, 6)}
+          {box(1, 15, 6, 6)}
+          {box(9, 15, 6, 6)}
+          {box(17, 15, 6, 6)}
         </svg>
       );
     case "table-v":
@@ -230,19 +230,30 @@ export function LayoutIcon({ type, className }: { type: LayoutType; className?: 
           <rect x={7} y={3} width={8} height={6} fill="#fff" stroke={N} strokeWidth={1.2} />
           <rect x={7} y={9} width={8} height={6} fill="#fff" stroke={N} strokeWidth={1.2} />
           <rect x={7} y={15} width={8} height={6} fill="#fff" stroke={N} strokeWidth={1.2} />
+          <rect x={15} y={3} width={7} height={3} fill="#fff" stroke={N} strokeWidth={1.2} />
+          <rect x={15} y={6} width={7} height={3} fill="#fff" stroke={N} strokeWidth={1.2} />
           <rect x={15} y={9} width={7} height={3} fill="#fff" stroke={N} strokeWidth={1.2} />
           <rect x={15} y={12} width={7} height={3} fill="#fff" stroke={N} strokeWidth={1.2} />
+          <rect x={15} y={15} width={7} height={3} fill="#fff" stroke={N} strokeWidth={1.2} />
+          <rect x={15} y={18} width={7} height={3} fill="#fff" stroke={N} strokeWidth={1.2} />
         </svg>
       );
     case "table-h":
+      // 縦テーブルを 90° 時計回りに回転（中心 12,12）。
       return (
         <svg {...common}>
-          <rect x={3} y={2} width={18} height={5} fill="#dbeafe" stroke={N} strokeWidth={1.2} />
-          <rect x={3} y={7} width={6} height={7} fill="#fff" stroke={N} strokeWidth={1.2} />
-          <rect x={9} y={7} width={6} height={7} fill="#fff" stroke={N} strokeWidth={1.2} />
-          <rect x={15} y={7} width={6} height={7} fill="#fff" stroke={N} strokeWidth={1.2} />
-          <rect x={9} y={14} width={3} height={7} fill="#fff" stroke={N} strokeWidth={1.2} />
-          <rect x={12} y={14} width={3} height={7} fill="#fff" stroke={N} strokeWidth={1.2} />
+          <g transform="rotate(90 12 12)">
+            <rect x={2} y={3} width={5} height={18} fill="#dbeafe" stroke={N} strokeWidth={1.2} />
+            <rect x={7} y={3} width={8} height={6} fill="#fff" stroke={N} strokeWidth={1.2} />
+            <rect x={7} y={9} width={8} height={6} fill="#fff" stroke={N} strokeWidth={1.2} />
+            <rect x={7} y={15} width={8} height={6} fill="#fff" stroke={N} strokeWidth={1.2} />
+            <rect x={15} y={3} width={7} height={3} fill="#fff" stroke={N} strokeWidth={1.2} />
+            <rect x={15} y={6} width={7} height={3} fill="#fff" stroke={N} strokeWidth={1.2} />
+            <rect x={15} y={9} width={7} height={3} fill="#fff" stroke={N} strokeWidth={1.2} />
+            <rect x={15} y={12} width={7} height={3} fill="#fff" stroke={N} strokeWidth={1.2} />
+            <rect x={15} y={15} width={7} height={3} fill="#fff" stroke={N} strokeWidth={1.2} />
+            <rect x={15} y={18} width={7} height={3} fill="#fff" stroke={N} strokeWidth={1.2} />
+          </g>
         </svg>
       );
   }
@@ -250,16 +261,10 @@ export function LayoutIcon({ type, className }: { type: LayoutType; className?: 
 
 export default function LayoutPicker({
   value,
-  isInherit,
-  isRootTarget,
   onSelect,
-  onInherit,
 }: {
   value: LayoutType;
-  isInherit: boolean;
-  isRootTarget: boolean;
   onSelect: (v: LayoutType) => void;
-  onInherit: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -275,32 +280,19 @@ export default function LayoutPicker({
 
   return (
     <div ref={ref} className="relative flex flex-col items-center gap-0.5 text-[11px] text-gray-600">
-      <span>{isRootTarget ? "レイアウト" : "このノード以下"}</span>
+      <span>レイアウト</span>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         className="flex items-center gap-1 rounded border border-gray-200 bg-white px-1.5 py-1 hover:bg-gray-50"
         title="レイアウトを選択"
       >
-        {isInherit ? <span className="px-1 text-xs text-gray-500">親と同じ</span> : <LayoutIcon type={value} />}
+        <LayoutIcon type={value} />
         <span className="text-gray-400">▾</span>
       </button>
 
       {open && (
         <div className="absolute right-0 top-full z-30 mt-1 w-56 max-h-[70vh] overflow-y-auto rounded-lg border border-gray-200 bg-white p-2 shadow-lg">
-          {!isRootTarget && (
-            <button
-              type="button"
-              onClick={() => {
-                onInherit();
-                setOpen(false);
-              }}
-              className={`mb-1 flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-gray-50 ${isInherit ? "bg-blue-50 text-blue-700" : ""}`}
-            >
-              <span className="flex h-6 w-6 items-center justify-center text-gray-400">↺</span>
-              親と同じ
-            </button>
-          )}
           {LAYOUT_GROUPS.map((g) => (
             <div key={g.group} className="mb-1">
               <div className="px-1 py-0.5 text-[11px] font-semibold text-gray-400">{g.group}</div>
@@ -314,7 +306,7 @@ export default function LayoutPicker({
                       onSelect(o.value);
                       setOpen(false);
                     }}
-                    className={`flex flex-col items-center gap-0.5 rounded border p-1 hover:bg-gray-50 ${!isInherit && value === o.value ? "border-blue-400 bg-blue-50" : "border-transparent"}`}
+                    className={`flex flex-col items-center gap-0.5 rounded border p-1 hover:bg-gray-50 ${value === o.value ? "border-blue-400 bg-blue-50" : "border-transparent"}`}
                   >
                     <LayoutIcon type={o.value} />
                     <span className="text-[10px] leading-tight text-gray-500">{o.label}</span>

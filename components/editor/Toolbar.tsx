@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { useMapStore } from "@/lib/store/mapStore";
 import { exportJSON, exportPNG, exportPDF, exportMarkdown, importMapFile } from "@/lib/editor/export";
 import { THEMES, getTheme } from "@/lib/editor/themes";
-import type { LayoutType } from "@/lib/editor/types";
+import { effectiveLayoutType } from "@/lib/editor/layout";
 import LayoutPicker from "./LayoutPicker";
 import ShareDialog from "./ShareDialog";
 import VersionDialog from "./VersionDialog";
@@ -69,21 +69,10 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
   const setLayout = useMapStore((s) => s.setLayout);
   const setNodeLayout = useMapStore((s) => s.setNodeLayout);
   const layoutTargetId = useMapStore((s) => s.selectedIds[s.selectedIds.length - 1] ?? null);
-  const rootId = useMapStore((s) => s.doc.root.id);
-  const layoutTargetIsRoot = layoutTargetId == null || layoutTargetId === rootId;
-  const currentLayout = useMapStore((s) => {
-    const id = s.selectedIds[s.selectedIds.length - 1];
-    if (id && id !== s.doc.root.id) {
-      const findNode = (n: typeof s.doc.root): typeof s.doc.root | null =>
-        n.id === id ? n : n.children.reduce<typeof s.doc.root | null>((acc, c) => acc ?? findNode(c), null);
-      for (const r of [s.doc.root, ...(s.doc.floating ?? [])]) {
-        const found = findNode(r);
-        if (found) return found.layout ?? "inherit";
-      }
-      return "inherit";
-    }
-    return s.doc.layout ?? "map-right";
-  });
+  // 選択ノード（未選択時はルート）の実効レイアウトを常に表示する。
+  const currentLayout = useMapStore((s) =>
+    effectiveLayoutType(s.doc, s.selectedIds[s.selectedIds.length - 1] ?? s.doc.root.id)
+  );
 
   const fileRef = useRef<HTMLInputElement>(null);
   const [exporting, setExporting] = useState(false);
@@ -180,8 +169,8 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
 
       <ToolButton label="関連線" active={linking} onClick={() => (linking ? cancelLinking() : startLinking())} title="2つのノードをクリックして関連線を引く">
         <svg {...I}>
-          <path d="M4 17c4-10 12-10 16 0" />
-          <path d="M16 13l4 4-5 1" />
+          <path d="M5 18 C7 9 13 7 19 7" />
+          <path d="M15 4 L19 7 L15 10" />
         </svg>
       </ToolButton>
 
@@ -203,10 +192,7 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
       {sep}
 
       <LayoutPicker
-        isRootTarget={layoutTargetIsRoot}
-        isInherit={currentLayout === "inherit"}
-        value={(currentLayout === "inherit" ? "map-right" : currentLayout) as LayoutType}
-        onInherit={() => layoutTargetId && setNodeLayout(layoutTargetId, undefined)}
+        value={currentLayout}
         onSelect={(v) => {
           if (layoutTargetId == null) setLayout(v);
           else setNodeLayout(layoutTargetId, v);

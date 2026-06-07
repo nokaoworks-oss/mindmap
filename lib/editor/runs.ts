@@ -1,6 +1,9 @@
-import type { TextRun, MindNode } from "./types";
+import type { TextRun } from "./types";
 
 // すべて UTF-16 コードユニット（string.length / textarea selection と同一基準）で扱う。
+
+// リッチテキストを持つ任意のエンティティ（ノード/吹き出し/ラベル等）の最小形状。
+export type RichLike = { text: string; runs?: TextRun[] };
 
 type Patch = Partial<Omit<TextRun, "text">>;
 
@@ -32,7 +35,7 @@ export function runsFromText(text: string): TextRun[] {
 }
 
 // node の runs（無ければ text から生成）。常に join === text を満たすよう検証・修復。
-export function getRuns(node: MindNode): TextRun[] {
+export function getRuns(node: RichLike): TextRun[] {
   const runs = node.runs;
   if (!runs || !runs.length) return runsFromText(node.text);
   const joined = runs.map((r) => r.text).join("");
@@ -41,7 +44,7 @@ export function getRuns(node: MindNode): TextRun[] {
 }
 
 // [start,end) の文字範囲にスタイル patch を適用した runs を返す（normalize 済み）
-export function applyStyle(node: MindNode, start: number, end: number, patch: Patch): TextRun[] {
+export function applyStyle(node: RichLike, start: number, end: number, patch: Patch): TextRun[] {
   const runs = getRuns(node);
   if (start >= end) return runs;
   const out: TextRun[] = [];

@@ -10,6 +10,7 @@ export const THEMES: MindTheme[] = [
     // default: every branch uses the same neutral border so the map looks unified.
     // Users can still recolor individual nodes from the StylePanel.
     branchColors: ["#9ca3af", "#9ca3af", "#9ca3af", "#9ca3af", "#9ca3af", "#9ca3af"],
+    annotation: { boundary: "#6366f1", summary: "#7c3aed", relation: "#0891b2" },
     linkColor: "#9ca3af",
     fontFamily: '"Segoe UI", "Yu Gothic UI", Meiryo, system-ui, sans-serif',
     free: true,
@@ -61,6 +62,7 @@ export const THEMES: MindTheme[] = [
     rootStyle: { background: "#374151", color: "#ffffff", fontSize: 18, fontWeight: 700, shape: "rounded" },
     nodeStyle: { background: "#ffffff", color: "#374151", border: "#9ca3af", fontSize: 15, shape: "rounded" },
     branchColors: ["#9ca3af", "#9ca3af", "#9ca3af", "#9ca3af", "#9ca3af"],
+    annotation: { boundary: "#4b5563", summary: "#6b7280", relation: "#94a3b8" },
     linkColor: "#9ca3af",
     fontFamily: '"Segoe UI", "Yu Gothic UI", Meiryo, system-ui, sans-serif',
     free: true,
@@ -72,6 +74,7 @@ export const THEMES: MindTheme[] = [
     rootStyle: { background: "#1e3a8a", color: "#ffffff", fontSize: 18, fontWeight: 700, shape: "rect" },
     nodeStyle: { background: "#ffffff", color: "#1e293b", border: "#94a3b8", fontSize: 15, shape: "rect" },
     branchColors: ["#475569", "#475569", "#475569", "#475569", "#475569"],
+    annotation: { boundary: "#1e3a8a", summary: "#0e7490", relation: "#475569" },
     linkColor: "#64748b",
     fontFamily: '"Segoe UI", "Yu Gothic UI", Meiryo, system-ui, sans-serif',
     sharp: true,
@@ -82,4 +85,20 @@ export const DEFAULT_THEME = THEMES[0];
 
 export function getTheme(theme?: MindTheme): MindTheme {
   return theme ?? DEFAULT_THEME;
+}
+
+// 吹き出し/枠線/要約/関連線 のテーマ別デフォルト色。
+// theme.annotation が指定されていればそれを、無ければ各テーマの配色から導出する。
+export function annotationColors(theme: MindTheme): {
+  callout: string; calloutBg: string; boundary: string; summary: string; relation: string;
+} {
+  const a = theme.annotation ?? {};
+  const bc = theme.branchColors;
+  return {
+    callout: a.callout ?? "#000000",     // 枠・しっぽ・文字: 黒
+    calloutBg: a.calloutBg ?? "#ffffff", // 本体の塗り: 白
+    boundary: a.boundary ?? bc[0] ?? theme.linkColor,
+    summary: a.summary ?? bc[1] ?? bc[0] ?? theme.linkColor,
+    relation: a.relation ?? bc[2] ?? bc[0] ?? theme.linkColor,
+  };
 }

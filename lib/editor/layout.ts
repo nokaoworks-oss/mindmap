@@ -46,7 +46,7 @@ let measureCtx: CanvasRenderingContext2D | null | undefined;
 // 実描画と同じフォントで計測しないと幅がずれて文字が枠から溢れる。layoutMindMap で doc のフォントを設定。
 const DEFAULT_MEASURE_FONT = 'system-ui, -apple-system, "Segoe UI", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif';
 let measureFontFamily = DEFAULT_MEASURE_FONT;
-function measureLine(text: string, fontSize: number, fontWeight: number): number {
+export function measureLine(text: string, fontSize: number, fontWeight: number): number {
   if (measureCtx === undefined) {
     measureCtx = typeof document !== "undefined" ? document.createElement("canvas").getContext("2d") : null;
   }
@@ -159,6 +159,7 @@ export interface NodeContent {
   fontWeight: number;
   cbW: number; // reserved width for an interactive checkbox at the node's left (0 if none)
   textW: number; // 計測したテキスト最大幅（下線/取り消し線の描画に使用）
+  lineWidths: number[]; // 各行の実テキスト幅（下線/取り消し線を行ごとに正しい長さで描画）
 }
 
 const CHECKBOX_GAP = 6; // gap between checkbox and text
@@ -174,34 +175,41 @@ export function measureNode(node: MindNode): NodeContent {
   const iconW = node.icon ? fontSize * 1.4 : 0;
   let lines: string[];
   let textW = 0;
+  const lineWidths: number[] = [];
   if (node.runs?.length) {
     // リッチテキスト: per-run フォントで折り返し・計測（bold でも溢れない）
     const rlines = wrapRuns(node);
     lines = rlines.map((segs) => segs.map((s) => s.text).join(""));
     rlines.forEach((segs, i) => {
       const w = segs.reduce((a, s) => a + s.w, 0) + (i === 0 ? iconW : 0);
+      lineWidths[i] = w;
       textW = Math.max(textW, w);
     });
   } else {
     lines = wrapNodeText(node);
     lines.forEach((ln, i) => {
-      textW = Math.max(textW, measureLine(ln || " ", fontSize, fontWeight) + (i === 0 ? iconW : 0));
+      const w = measureLine(ln || " ", fontSize, fontWeight) + (i === 0 ? iconW : 0);
+      lineWidths[i] = w;
+      textW = Math.max(textW, w);
     });
   }
   const hasText = !(lines.length === 1 && lines[0].trim() === "");
   let imgW = 0, imgH = 0;
   if (node.image && node.image.w > 0) {
-    imgW = Math.min(IMG_MAX_W, node.image.w);
+    const scale = node.image.scale ?? 1;
+    imgW = Math.min(IMG_MAX_W, node.image.w) * scale; // 既定幅(≤200) × ユーザー倍率
     imgH = Math.round((imgW * node.image.h) / node.image.w);
   }
   const cbW = node.checkbox !== undefined ? fontSize + CHECKBOX_GAP : 0;
-  const contentW = Math.max(hasText ? textW : 0, imgW) + cbW;
-  const width = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.ceil(contentW) + PADDING_X * 2));
+  // テキストは MAX_WIDTH で制限するが、画像はユーザー倍率で MAX_WIDTH を超えてもよい（最大500%対応）。
+  const textBoxW = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.ceil((hasText ? textW : 0) + cbW) + PADDING_X * 2));
+  const imgBoxW = imgW > 0 ? Math.ceil(imgW + cbW) + PADDING_X * 2 : 0;
+  const width = Math.max(MIN_WIDTH, textBoxW, imgBoxW);
   const textH = hasText ? lines.length * lineH : 0;
   const gap = imgH && textH ? IMG_TEXT_GAP : 0;
   const inner = imgH + gap + textH;
   const height = (inner > 0 ? inner : lineH) + PADDING_Y * 2;
-  return { width, height, imgW, imgH, lines, hasText, lineH, fontSize, fontWeight, cbW, textW };
+  return { width, height, imgW, imgH, lines, hasText, lineH, fontSize, fontWeight, cbW, textW, lineWidths };
 }
 
 export function estimateNodeSize(node: MindNode): { width: number; height: number } {
@@ -447,6 +455,25 @@ function layoutBoth(
   const left = kids.filter((_, i) => i % 2 === 1);
   const r = layoutDirectional({ ...rootData, children: right }, "h", 1, rightType, depth, branchIndex, align);
   const l = layoutDirectional({ ...rootData, children: left }, "h", -1, leftType, depth, branchIndex, align);
+  // 横の両ツリー(tree-both): 片側用の lead は親が横長だと負になり、子が親の真下(中央寄り)に来る。
+  // 単独ツリーでは意図的だが、両ツリーでは左右が中央で交差して重なる。各サイドを親の外側へ
+  // 押し出し、右枝は中央より右・左枝は中央より左に分離する（root は動かさない）。
+  if (rightType === "tree-right") {
+    const clr = estimateNodeSize(rootData).width / 2 + TREE_SPINE_OFFSET; // 中央からの最小クリアランス
+    const pushSide = (m: PlacedMap, dir: 1 | -1) => {
+      let minX = Infinity, maxX = -Infinity;
+      m.forEach((p, k) => {
+        if (k === rootData.id) return;
+        minX = Math.min(minX, p.x - p.width / 2);
+        maxX = Math.max(maxX, p.x + p.width / 2);
+      });
+      if (!isFinite(minX)) return;
+      const dx = dir > 0 ? (minX < clr ? clr - minX : 0) : (maxX > -clr ? -clr - maxX : 0);
+      if (dx) m.forEach((p, k) => { if (k !== rootData.id) p.x += dx; });
+    };
+    pushSide(r, 1);
+    pushSide(l, -1);
+  }
   const placed: PlacedMap = new Map(r);
   l.forEach((v, k) => {
     if (k !== rootData.id) placed.set(k, v);
@@ -778,7 +805,8 @@ function connector(p: Placed, c: Placed, style: ConnStyle, sharp: boolean, treeH
     // 横ツリーは spine を子と逆側へ少し寄せる（右ツリー→左寄り / 左ツリー→右寄り）。縦(tree-down等)は中央のまま。
     // 横ツリーは親の左端(右ツリー)/右端(左ツリー)から固定オフセットに spine を置く。
     // 親ノード幅が変わってもコネクタ位置が一定 → 全階層で揃った見た目になる。
-    const spineX = treeH ? p.x - dirX * (p.width / 2 - TREE_SPINE_OFFSET) : p.x;
+    // 両ツリー(treeDir未定義)は左右の子で spine がずれないよう中央(=中央下端)を起点にする。
+    const spineX = treeH && treeDir !== undefined ? p.x - dirX * (p.width / 2 - TREE_SPINE_OFFSET) : p.x;
     const r = sharp ? 0 : Math.min(12, Math.abs(c.x - spineX) / 2, Math.abs(ty - sy) / 2);
     if (r < 2) return `M${spineX},${sy} L${spineX},${ty} L${tx},${ty}`; // sharp / aligned → hard corner
     const dirY = down ? 1 : -1;
