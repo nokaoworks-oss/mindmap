@@ -3,11 +3,9 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { useMapStore } from "@/lib/store/mapStore";
-import { exportJSON, exportPNG, exportPDF, importJSON } from "@/lib/editor/export";
+import { exportJSON, exportPNG, exportPDF, exportMarkdown, importMapFile } from "@/lib/editor/export";
 import { THEMES, getTheme } from "@/lib/editor/themes";
 import type { LayoutType } from "@/lib/editor/types";
-import { useUserPlan } from "@/lib/hooks/useUserPlan";
-import { canExport } from "@/lib/plans";
 import LayoutPicker from "./LayoutPicker";
 import ShareDialog from "./ShareDialog";
 import VersionDialog from "./VersionDialog";
@@ -93,15 +91,7 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
   const [shareOpen, setShareOpen] = useState(false);
   const [versionOpen, setVersionOpen] = useState(false);
   const cloudMapId = useMapStore((s) => s.cloudMapId);
-  const { plan, authenticated } = useUserPlan();
-  const planLimited = authenticated; // only enforce paywall once we know the user
-  // テーマはプラン関係なく全員利用可（🔒なし）
-  const blockedExport = (fmt: "png" | "pdf" | "json") => planLimited && !canExport(plan, fmt);
-  const proPrompt = (label: string) => {
-    if (confirm(`「${label}」は Pro プランの機能です。アップグレードページを開きますか？`)) {
-      window.location.href = "/pricing";
-    }
-  };
+  // プラン制限は表示しない（全機能利用可・🔒なし）
 
   const getDoc = () => useMapStore.getState().doc;
   const getTitle = () => useMapStore.getState().title;
@@ -124,7 +114,7 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
     e.target.value = "";
     if (!file) return;
     try {
-      const doc = await importJSON(file);
+      const doc = await importMapFile(file);
       useMapStore.getState().setDoc(doc, false);
       setTitle(file.name.replace(/\.json$/i, ""));
     } catch (err) {
@@ -264,24 +254,30 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
           </svg>
         </ToolButton>
         {menuOpen && (
-          <div className="absolute right-0 z-20 mt-1 w-44 rounded-md border border-gray-200 bg-white py-1 shadow-lg">
+          <div className="absolute right-0 z-50 mt-1 w-44 rounded-md border border-gray-200 bg-white py-1 shadow-lg">
             <button
               className="block w-full px-3 py-1.5 text-left text-sm hover:bg-gray-50"
-              onClick={() => blockedExport("png") ? proPrompt("PNG 出力") : runExport(() => exportPNG(svg()!, getDoc(), getTitle()))}
+              onClick={() => runExport(() => exportPNG(svg()!, getDoc(), getTitle()))}
             >
-              PNG画像 {blockedExport("png") && "🔒"}
+              PNG画像
             </button>
             <button
               className="block w-full px-3 py-1.5 text-left text-sm hover:bg-gray-50"
-              onClick={() => blockedExport("pdf") ? proPrompt("PDF 出力") : runExport(() => exportPDF(svg()!, getDoc(), getTitle()))}
+              onClick={() => runExport(() => exportPDF(svg()!, getDoc(), getTitle()))}
             >
-              PDF {blockedExport("pdf") && "🔒"}
+              PDF
             </button>
             <button
               className="block w-full px-3 py-1.5 text-left text-sm hover:bg-gray-50"
-              onClick={() => blockedExport("json") ? proPrompt("JSON 保存") : runExport(() => exportJSON(getDoc(), getTitle()))}
+              onClick={() => runExport(() => exportJSON(getDoc(), getTitle()))}
             >
-              JSON（保存） {blockedExport("json") && "🔒"}
+              JSON（保存）
+            </button>
+            <button
+              className="block w-full px-3 py-1.5 text-left text-sm hover:bg-gray-50"
+              onClick={() => runExport(() => exportMarkdown(getDoc(), getTitle()))}
+            >
+              Markdown（.md）
             </button>
           </div>
         )}
@@ -292,7 +288,7 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
           <path d="M5 19h14" />
         </svg>
       </ToolButton>
-      <input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={onImport} />
+      <input ref={fileRef} type="file" accept="application/json,.json,.md,.markdown,text/markdown" className="hidden" onChange={onImport} />
 
       {cloudMapId && (
         <>
