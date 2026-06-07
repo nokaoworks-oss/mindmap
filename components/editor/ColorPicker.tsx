@@ -2,30 +2,25 @@
 
 import { useEffect, useRef, useState } from "react";
 
-// ---- color helpers ----
-function hexToRgb(hex: string) {
-  const h = hex.replace("#", "");
-  const n = h.length === 3 ? h.split("").map((c) => c + c).join("") : h;
-  return { r: parseInt(n.slice(0, 2), 16), g: parseInt(n.slice(2, 4), 16), b: parseInt(n.slice(4, 6), 16) };
+// HSL → hex（均整の取れたパレット生成用）
+function hslHex(h: number, s: number, l: number): string {
+  const sn = s / 100, ln = l / 100;
+  const k = (n: number) => (n + h / 30) % 12;
+  const a = sn * Math.min(ln, 1 - ln);
+  const f = (n: number) => ln - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  const to = (x: number) => Math.round(x * 255).toString(16).padStart(2, "0");
+  return `#${to(f(0))}${to(f(8))}${to(f(4))}`;
 }
-function rgbToHex(r: number, g: number, b: number) {
-  const c = (v: number) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0");
-  return `#${c(r)}${c(g)}${c(b)}`;
-}
-function mix(hex: string, target: number, p: number) {
-  const { r, g, b } = hexToRgb(hex);
-  return rgbToHex(r + (target - r) * p, g + (target - g) * p, b + (target - b) * p);
-}
-const tint = (hex: string, p: number) => mix(hex, 255, p);
-const shade = (hex: string, p: number) => mix(hex, 0, p);
 
-// テーマ色の基準列（Office 既定に近い）。各列の下にティント/シェードを生成。
-const BASE = ["#FFFFFF", "#000000", "#E7E6E6", "#44546A", "#4472C4", "#ED7D31", "#A5A5A5", "#FFC000", "#5B9BD5", "#70AD47"];
-function columnTints(base: string, i: number): string[] {
-  if (i === 0) return ["#F2F2F2", "#D9D9D9", "#BFBFBF", "#A6A6A6", "#808080"]; // 白→グレー
-  if (i === 1) return ["#808080", "#595959", "#404040", "#262626", "#0D0D0D"]; // 黒→濃グレー
-  return [tint(base, 0.8), tint(base, 0.6), tint(base, 0.4), shade(base, 0.25), shade(base, 0.5)];
-}
+// 均整パレット: グレースケール列 + 9 色相、各列とも明度を等間隔(6段)で並べる。
+const HUES = [0, 28, 45, 140, 190, 215, 250, 280, 320]; // 赤,橙,黄,緑,青緑,青,藍,紫,桃
+const ROW_L = [86, 72, 58, 46, 34, 24]; // 明度(%) 明→暗・等間隔
+const GRAY_L = [97, 80, 62, 45, 28, 10];
+// COLUMNS[col] = 上から下への 6 色
+const COLUMNS: string[][] = [
+  GRAY_L.map((l) => hslHex(0, 0, l)),
+  ...HUES.map((h) => ROW_L.map((l) => hslHex(h, 72, l))),
+];
 const STANDARD = ["#C00000", "#FF0000", "#FFC000", "#FFFF00", "#92D050", "#00B050", "#00B0F0", "#0070C0", "#002060", "#7030A0"];
 
 const RECENT_KEY = "mindmap:recentColors";
@@ -102,12 +97,11 @@ export default function ColorPicker({ value, onChange, trigger, title, noFill }:
 
       {open && (
         <div className="absolute right-0 z-50 mt-1 w-[196px] rounded-lg border border-gray-200 bg-white p-2 shadow-xl">
-          {/* テーマ色グリッド */}
+          {/* 均整パレット（グレースケール＋色相 × 明度6段） */}
           <div className="flex gap-0.5">
-            {BASE.map((base, i) => (
+            {COLUMNS.map((col, i) => (
               <div key={i} className="flex flex-col gap-0.5">
-                {swatch(base, `b${i}`)}
-                {columnTints(base, i).map((c, j) => swatch(c, `t${i}-${j}`))}
+                {col.map((c, j) => swatch(c, `c${i}-${j}`))}
               </div>
             ))}
           </div>

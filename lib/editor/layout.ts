@@ -619,11 +619,9 @@ function layoutSnake(rootData: MindNode, depth: number, branchIndex: number): Pl
 // growing rightward (root is the leftmost column); `false` rotates 90° (depth grows down).
 function layoutTable(rootData: MindNode, depth: number, branchIndex: number, vertical: boolean): PlacedMap {
   const placed: PlacedMap = new Map();
-  const CELL_LONG = 180;  // depth-axis cell size (each depth-step)
-  // row-axis cell size (per leaf). In 縦, this is each row's HEIGHT (56 is plenty for one line
-  // of text). In 横, this is each leaf-column's WIDTH (text needs more horizontal room or
-  // labels like "Central Topic" get clipped to an unreadable strip).
-  const CELL_SHORT = vertical ? 56 : 140;
+  const CELL_LONG = 180;                 // depth 軸の1ステップの既定サイズ
+  const ROW_H = vertical ? 56 : 180;     // 縦テーブル=行の高さ / 横テーブル=depth(縦)の1段の高さ
+  const MIN_X = 60;                       // 横方向セル幅の下限
   const leaves = (n: MindNode): number => {
     if (n.collapsed || !n.children.length) return 1;
     return n.children.reduce((s, c) => s + leaves(c), 0);
@@ -633,36 +631,54 @@ function layoutTable(rootData: MindNode, depth: number, branchIndex: number, ver
     return 1 + Math.max(...n.children.map(maxDepth));
   };
   const totalCols = maxDepth(rootData) + 1;
+  const totalRows = leaves(rootData);
 
-  // Walk: column index = `col`, first leaf-row of this node = `row`.
-  const walk = (n: MindNode, col: number, row: number, bi: number) => {
+  // 全セルに col / row / span を割り当て（pre-walk）
+  type Cell = { n: MindNode; col: number; row: number; lcount: number; spanCols: number; bi: number };
+  const cells: Cell[] = [];
+  const pre = (n: MindNode, col: number, row: number, bi: number) => {
     const lcount = leaves(n);
-    // leaf nodes stretch across the unused depth columns
     const spanCols = (n.collapsed || !n.children.length) ? totalCols - col : 1;
-    const longSize = spanCols * CELL_LONG;
-    const shortSize = lcount * CELL_SHORT;
-    const longCenter = col * CELL_LONG + longSize / 2;
-    const shortCenter = row * CELL_SHORT + shortSize / 2;
-    placed.set(n.id, {
-      node: n,
-      x: vertical ? longCenter : shortCenter,
-      y: vertical ? shortCenter : longCenter,
-      depth: depth + col,
-      width: vertical ? longSize : shortSize,
-      height: vertical ? shortSize : longSize,
-      branchIndex: col === 0 ? -1 : bi,
-      toggleAtBottom: false,
-    });
+    cells.push({ n, col, row, lcount, spanCols, bi });
     if (!n.collapsed) {
-      let cursor = row;
-      n.children.forEach((c, i) => {
-        const childBi = col === 0 ? i : bi;
-        walk(c, col + 1, cursor, childBi);
-        cursor += leaves(c);
-      });
+      let cur = row;
+      n.children.forEach((c, i) => { pre(c, col + 1, cur, col === 0 ? i : bi); cur += leaves(c); });
     }
   };
-  walk(rootData, 0, 0, branchIndex);
+  pre(rootData, 0, 0, branchIndex);
+
+  // 横方向(x)の帯幅を内容に合わせる。縦テーブルは depth 列、横テーブルは leaf 列が x 帯。
+  const numX = vertical ? totalCols : totalRows;
+  const xBandOf = (c: Cell) => (vertical ? { start: c.col, span: c.spanCols } : { start: c.row, span: c.lcount });
+  const xW: number[] = new Array(numX).fill(vertical ? CELL_LONG : MIN_X);
+  for (const c of cells) {
+    const { start, span } = xBandOf(c);
+    const w = measureNode(c.n).width;
+    for (let i = start; i < start + span; i++) xW[i] = Math.max(xW[i], Math.ceil(w / span));
+  }
+  const xPos: number[] = [0];
+  for (let i = 0; i < numX; i++) xPos[i + 1] = xPos[i] + xW[i];
+
+  for (const c of cells) {
+    const { start: xs, span: xspan } = xBandOf(c);
+    const xExtent = xPos[xs + xspan] - xPos[xs];
+    const xCenter = xPos[xs] + xExtent / 2;
+    // y 軸: 縦テーブルは row(leaf)×ROW_H、横テーブルは depth(col)×ROW_H
+    const yStart = vertical ? c.row : c.col;
+    const ySpan = vertical ? c.lcount : c.spanCols;
+    const yExtent = ySpan * ROW_H;
+    const yCenter = yStart * ROW_H + yExtent / 2;
+    placed.set(c.n.id, {
+      node: c.n,
+      x: xCenter,
+      y: yCenter,
+      depth: depth + c.col,
+      width: xExtent,
+      height: yExtent,
+      branchIndex: c.col === 0 ? -1 : c.bi,
+      toggleAtBottom: false,
+    });
+  }
   // recenter so the table is centered around (0,0) like other layouts
   const b = boundsOf(placed);
   translate(placed, -(b.minX + b.maxX) / 2, -(b.minY + b.maxY) / 2);
@@ -807,6 +823,50 @@ function applyOffsets(node: MindNode, placed: PlacedMap) {
     shift(node);
   }
   if (!node.collapsed) node.children.forEach((c) => applyOffsets(c, placed));
+}
+
+// あるノードの「子レイアウト」に使われる実効レイアウト種別を求める（layout の継承規則に準拠）。
+export function effectiveLayoutType(doc: MindDoc, nodeId: string): LayoutType {
+  const rootEff: LayoutType = doc.root.layout ?? doc.layout ?? "map-right";
+  const dfs = (n: MindNode, eff: LayoutType): LayoutType | null => {
+    const myEff = n.layout ?? eff;
+    if (n.id === nodeId) return myEff;
+    for (const c of n.children) { const r = dfs(c, myEff); if (r) return r; }
+    return null;
+  };
+  if (doc.root.id === nodeId) return rootEff;
+  for (const c of doc.root.children) { const r = dfs(c, rootEff); if (r) return r; }
+  for (const f of doc.floating ?? []) { const r = dfs(f, f.layout ?? "map-right"); if (r) return r; }
+  return rootEff;
+}
+
+// 兄弟ノードが縦に積まれるレイアウトか（true=縦積み→挿入線は横 / false=横並び→挿入線は縦）。
+export function isSiblingStackVertical(type: LayoutType): boolean {
+  switch (type) {
+    case "org": case "org-up": case "org-both":
+    case "tree-down":
+    case "timeline": case "timeline-left":
+    case "table-h":
+    case "fishbone": case "fishbone-left":
+      return false;
+    default:
+      return true; // map-*, tree-right/left/both, timeline-down/up, table-v など
+  }
+}
+
+// ドラッグ中のプレビュー用: 親ノードの実効レイアウトに沿ったコネクタ path を返す。
+export function previewConnectorPath(
+  doc: MindDoc,
+  parent: LaidOutNode,
+  to: { x: number; y: number; width: number; height: number },
+  sharp = false
+): string {
+  const effType = effectiveLayoutType(doc, parent.node.id);
+  const style = connStyleOf(effType);
+  const treeDir: 1 | -1 | undefined = effType === "tree-right" ? 1 : effType === "tree-left" ? -1 : undefined;
+  const p: Placed = { node: parent.node, x: parent.x, y: parent.y, depth: parent.depth, width: parent.width, height: parent.height, branchIndex: parent.branchIndex, toggleAtBottom: parent.toggleAtBottom };
+  const c: Placed = { node: parent.node, x: to.x, y: to.y, depth: parent.depth + 1, width: to.width, height: to.height, branchIndex: 0, toggleAtBottom: false };
+  return connector(p, c, style, sharp, style === "elbow-v", treeDir);
 }
 
 // Walk the (visible) tree and connect every parent to each child from final positions.

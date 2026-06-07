@@ -232,6 +232,16 @@ function ColorField({ label, value, onChange, title }: { label: string; value: s
   );
 }
 
+// グループ見出し: ラベルの右に区切り線を伸ばす（例: テキスト————————）
+function GroupHeader({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="mb-1 mt-4 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+      <span className="whitespace-nowrap">{children}</span>
+      <span className="h-px flex-1 bg-gray-200" />
+    </div>
+  );
+}
+
 export default function StylePanel() {
   const selectedIds = useMapStore((s) => s.selectedIds);
   const boundarySelectedId = useMapStore((s) => s.boundarySelectedId);
@@ -294,13 +304,31 @@ export default function StylePanel() {
 
   const row = "flex items-center justify-between gap-2 py-1";
 
+  const sel = editingId && editingSel ? editingSel : null;
+  const runValAt = (k: "bold" | "italic" | "underline" | "strike"): boolean => {
+    if (!editingId || !sel) return false;
+    const en = findInDoc(doc, editingId);
+    if (!en) return false;
+    const runs = getRuns(en);
+    let pos = 0;
+    for (const r of runs) { if (sel.start < pos + r.text.length) return !!r[k]; pos += r.text.length; }
+    return false;
+  };
+  const BTN = [
+    { key: "B", k: "bold" as const, cls: "font-bold", nodeActive: (st.fontWeight ?? 400) >= 600, nodeApply: () => apply({ fontWeight: (st.fontWeight ?? 400) >= 600 ? 400 : 700 }) },
+    { key: "I", k: "italic" as const, cls: "italic", nodeActive: !!st.italic, nodeApply: () => apply({ italic: !st.italic }) },
+    { key: "U", k: "underline" as const, cls: "underline", nodeActive: !!st.underline, nodeApply: () => apply({ underline: !st.underline }) },
+    { key: "S", k: "strike" as const, cls: "line-through", nodeActive: !!st.strike, nodeApply: () => apply({ strike: !st.strike }) },
+  ];
+
   return (
     <aside className="w-64 shrink-0 overflow-y-auto border-l border-black/10 p-3">
-      <h3 className="mb-3 text-sm font-semibold text-gray-700">
+      <h3 className="text-sm font-semibold text-gray-700">
         スタイル{selectedIds.length > 1 ? ` (${selectedIds.length}件)` : ""}
       </h3>
 
-      <ColorField label="線の色" value={lineColor} onChange={(v) => apply({ lineColor: v })} title="このノードに入る線の色" />
+      {/* ===== テキスト ===== */}
+      <GroupHeader>テキスト</GroupHeader>
       <div className={row}>
         <span className="whitespace-nowrap text-sm text-gray-600">文字サイズ</span>
         <div className="flex items-center gap-2">
@@ -318,87 +346,66 @@ export default function StylePanel() {
           />
         </div>
       </div>
+      {/* 太字 / 斜体 / 下線 / 取り消し線 / 文字色。編集中に選択があれば選択範囲のみに適用。 */}
+      <div className="mt-1 flex gap-1">
+        {BTN.map((b) => (
+          <button
+            key={b.key}
+            onMouseDown={(e) => { if (sel) e.preventDefault(); }}
+            onClick={() => {
+              if (sel) applyRunStyle(editingId!, sel.start, sel.end, { [b.k]: !runValAt(b.k) });
+              else b.nodeApply();
+            }}
+            className={`h-7 flex-1 rounded border text-sm ${b.cls} ${!sel && b.nodeActive ? "border-blue-500 bg-blue-50 text-blue-700" : "border-gray-200 text-gray-700 hover:bg-gray-50"}`}
+          >
+            {b.key}
+          </button>
+        ))}
+        <ColorPicker value={color} onChange={(v) => (sel ? applyRunStyle(editingId!, sel.start, sel.end, { color: v }) : apply({ color: v }))} trigger="A" title="文字色" noFill />
+      </div>
+
+      {/* ===== 線 ===== */}
+      <GroupHeader>線</GroupHeader>
+      <ColorField label="線の色" value={lineColor} onChange={(v) => apply({ lineColor: v })} title="このノードに入る線の色" />
+
+      {/* ===== ノード ===== */}
+      <GroupHeader>ノード</GroupHeader>
       <div className={row}>
         <span className="text-sm text-gray-600">形状</span>
         <select value={shape} onChange={(e) => apply({ shape: e.target.value as NodeStyle["shape"] })} className="rounded border border-gray-200 px-2 py-1 text-sm">
           {SHAPES.map((s) => (
-            <option key={s.value} value={s.value}>
-              {s.label}
-            </option>
+            <option key={s.value} value={s.value}>{s.label}</option>
           ))}
         </select>
       </div>
-
-      {/* 文字スタイル: 太字 / 斜体 / 下線 / 取り消し線。
-          編集中に文字を選択していれば「選択範囲のみ」に適用（部分スタイル）、なければノード全体。 */}
-      {(() => {
-        const sel = editingId && editingSel ? editingSel : null;
-        // 選択開始位置の run 値（トグル判定用）
-        const runValAt = (k: "bold" | "italic" | "underline" | "strike"): boolean => {
-          if (!editingId) return false;
-          const en = findInDoc(doc, editingId);
-          if (!en) return false;
-          const runs = getRuns(en);
-          let pos = 0;
-          for (const r of runs) { if (sel!.start < pos + r.text.length) return !!r[k]; pos += r.text.length; }
-          return false;
-        };
-        const BTN = [
-          { key: "B", k: "bold" as const, cls: "font-bold", nodeActive: (st.fontWeight ?? 400) >= 600, nodeApply: () => apply({ fontWeight: (st.fontWeight ?? 400) >= 600 ? 400 : 700 }) },
-          { key: "I", k: "italic" as const, cls: "italic", nodeActive: !!st.italic, nodeApply: () => apply({ italic: !st.italic }) },
-          { key: "U", k: "underline" as const, cls: "underline", nodeActive: !!st.underline, nodeApply: () => apply({ underline: !st.underline }) },
-          { key: "S", k: "strike" as const, cls: "line-through", nodeActive: !!st.strike, nodeApply: () => apply({ strike: !st.strike }) },
-        ];
-        return (
-          <div className="mt-2 flex gap-1">
-            {BTN.map((b) => (
-              <button
-                key={b.key}
-                // textarea のフォーカス/選択を保つため blur させない
-                onMouseDown={(e) => { if (sel) e.preventDefault(); }}
-                onClick={() => {
-                  if (sel) applyRunStyle(editingId!, sel.start, sel.end, { [b.k]: !runValAt(b.k) });
-                  else b.nodeApply();
-                }}
-                className={`h-7 flex-1 rounded border text-sm ${b.cls} ${!sel && b.nodeActive ? "border-blue-500 bg-blue-50 text-blue-700" : "border-gray-200 text-gray-700 hover:bg-gray-50"}`}
-              >
-                {b.key}
-              </button>
-            ))}
-            {/* A = 文字色（選択中は選択範囲へ）/ 🖊 = 背景色（ノード全体） */}
-            <ColorPicker value={color} onChange={(v) => (sel ? applyRunStyle(editingId!, sel.start, sel.end, { color: v }) : apply({ color: v }))} trigger="A" title="文字色" />
-            <ColorPicker value={bg} onChange={(v) => apply({ background: v })} trigger="🖊" title="背景色（塗り）" noFill />
-          </div>
-        );
-      })()}
-
-      <div className="mt-3">
-        <button
-          onClick={() => selectedIds.forEach((id) => toggleCheckbox(id))}
-          className={`flex w-full items-center justify-center gap-2 rounded border py-1 text-sm hover:bg-gray-50 ${
-            node.checkbox !== undefined ? "border-green-500 bg-green-50 text-green-700" : "border-gray-200 text-gray-700"
-          }`}
-        >
-          {node.checkbox !== undefined ? "☑ チェックボックスを外す" : "☐ チェックボックスを追加"}
-        </button>
+      <div className={row}>
+        <span className="text-sm text-gray-600">背景色</span>
+        <div className="w-24"><ColorPicker value={bg} onChange={(v) => apply({ background: v })} trigger="🖊" title="背景色（塗り）" noFill /></div>
       </div>
 
-      <div className="mt-3">
-        <div className="mb-1 text-xs text-gray-500">アイコン</div>
-        <div className="grid grid-cols-11 gap-0.5">
-          {ICONS.map((ic) => (
-            <button
-              key={ic}
-              onClick={() => selectedIds.forEach((id) => prependIcon(id, ic))}
-              className="flex h-6 items-center justify-center rounded border border-gray-200 text-sm hover:bg-gray-50"
-              title="クリックでテキストの先頭にアイコンを挿入"
-            >
-              {ic}
-            </button>
-          ))}
-        </div>
+      {/* ===== その他（便利機能） ===== */}
+      <GroupHeader>その他</GroupHeader>
+      <button
+        onClick={() => selectedIds.forEach((id) => toggleCheckbox(id))}
+        className={`flex w-full items-center justify-center gap-2 rounded border py-1 text-sm hover:bg-gray-50 ${
+          node.checkbox !== undefined ? "border-green-500 bg-green-50 text-green-700" : "border-gray-200 text-gray-700"
+        }`}
+      >
+        {node.checkbox !== undefined ? "☑ チェックボックスを外す" : "☐ チェックボックスを追加"}
+      </button>
+      <div className="mb-1 mt-2 text-xs text-gray-500">アイコン</div>
+      <div className="grid grid-cols-11 gap-0.5">
+        {ICONS.map((ic) => (
+          <button
+            key={ic}
+            onClick={() => selectedIds.forEach((id) => prependIcon(id, ic))}
+            className="flex h-6 items-center justify-center rounded border border-gray-200 text-sm hover:bg-gray-50"
+            title="クリックでテキストの先頭にアイコンを挿入"
+          >
+            {ic}
+          </button>
+        ))}
       </div>
-
       <div className="mt-2 flex gap-1">
         <label className="flex-1 cursor-pointer rounded border border-gray-200 py-1 text-center text-sm hover:bg-gray-50">
           画像を挿入
@@ -410,20 +417,17 @@ export default function StylePanel() {
           </button>
         )}
       </div>
-
-      <div className="mt-3">
-        <input
-          type="url"
-          value={node.url ?? ""}
-          placeholder="URL (https://...)"
-          onChange={(e) => selectedIds.forEach((id) => setNodeUrl(id, e.target.value))}
-          className="w-full rounded border border-gray-200 px-2 py-1 text-xs focus:border-blue-500 focus:outline-none"
-        />
-      </div>
+      <input
+        type="url"
+        value={node.url ?? ""}
+        placeholder="URL (https://...)"
+        onChange={(e) => selectedIds.forEach((id) => setNodeUrl(id, e.target.value))}
+        className="mt-2 w-full rounded border border-gray-200 px-2 py-1 text-xs focus:border-blue-500 focus:outline-none"
+      />
 
       <button
         onClick={() => selectedIds.forEach((id) => { clearNodeStyle(id); setIcon(id, undefined); })}
-        className="mt-2 w-full rounded border border-gray-200 py-1 text-xs text-gray-600 hover:bg-gray-50"
+        className="mt-4 w-full rounded border border-gray-200 py-1 text-xs text-gray-600 hover:bg-gray-50"
       >
         スタイルをリセット
       </button>

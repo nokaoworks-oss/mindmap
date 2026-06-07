@@ -91,6 +91,7 @@ interface MapState {
   reparentTransient: (dragId: string, targetId: string) => void; // drop-to-merge (no extra history)
   moveNodes: (dragIds: string[], targetId: string, mode: "child" | "before" | "after") => void;
   toggleCollapse: (id: string) => void;
+  collapseToLevel: (level: number) => void;
   setNodeStyle: (id: string, style: NodeStyle) => void;
   clearNodeStyle: (id: string) => void;
   setIcon: (id: string, icon: string | undefined) => void;
@@ -236,7 +237,7 @@ export const useMapStore = create<MapState>((set, get) => {
         f.node.children.push(child);
         return child.id;
       });
-      if (newId) set({ editingId: newId });
+      if (newId) set({ editingId: null }); // 追加したノードは選択状態にする(編集モードにしない)
     },
 
     addSibling: (id) => {
@@ -259,7 +260,7 @@ export const useMapStore = create<MapState>((set, get) => {
         f.parent.children.splice(idx + 1, 0, sib);
         return sib.id;
       });
-      if (newId) set({ editingId: newId });
+      if (newId) set({ editingId: null }); // 追加したノードは選択状態にする(編集モードにしない)
     },
 
     // Paste text into a node: the node takes the first line; remaining lines become nodes too.
@@ -489,6 +490,17 @@ export const useMapStore = create<MapState>((set, get) => {
       commit((d) => {
         const f = findIn(d, id);
         if (f && f.node.children.length) f.node.collapsed = !f.node.collapsed;
+      }),
+
+    // 全ノードを深さ level で一括折りたたみ。depth>=level のノードを collapsed にする。
+    // level=1 → root(depth0)のみ展開 / level=Infinity → 全展開。
+    collapseToLevel: (level) =>
+      commit((d) => {
+        const walk = (n: MindNode, depth: number) => {
+          if (n.children.length) n.collapsed = depth >= level;
+          n.children.forEach((c) => walk(c, depth + 1));
+        };
+        for (const root of docRoots(d)) walk(root, 0);
       }),
 
     setNodeStyle: (id, style) =>

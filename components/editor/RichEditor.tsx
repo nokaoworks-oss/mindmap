@@ -19,7 +19,8 @@ function runsToHtml(runs: TextRun[]): string {
       const deco = [r.underline ? "underline" : "", r.strike ? "line-through" : ""].filter(Boolean).join(" ");
       if (deco) st.push(`text-decoration:${deco}`);
       if (r.color) st.push(`color:${r.color}`);
-      return `<span style="${st.join(";")}">${escapeHtml(r.text)}</span>`;
+      // 改行は <br>（末尾でも表示される）。pre-wrap の \n は末尾で消えるため使わない。
+      return `<span style="${st.join(";")}">${escapeHtml(r.text).replace(/\n/g, "<br>")}</span>`;
     })
     .join("");
 }
@@ -55,21 +56,54 @@ function domToRuns(root: HTMLElement): { text: string; runs: TextRun[] } {
     });
   };
   walk(root, {});
-  const text = runs.map((r) => r.text).join("");
-  return { text, runs };
+  // ブラウザが末尾に挿入するフィラー <br> 由来の余分な改行を1つ除去（ノードが1行余分に伸びるのを防ぐ）
+  let out = runs;
+  if (out.length && out[out.length - 1].text.endsWith("\n")) {
+    const last = { ...out[out.length - 1], text: out[out.length - 1].text.slice(0, -1) };
+    out = last.text ? [...out.slice(0, -1), last] : out.slice(0, -1);
+  }
+  const text = out.map((r) => r.text).join("");
+  return { text, runs: out };
 }
 
-// 文字オフセット（UTF-16）→ Range / Range → オフセット
+// ノードの文字長（テキスト長、<br> は 1、要素は子の合計）。\n と <br> を 1 文字として数える。
+function lenOf(node: Node): number {
+  if (node.nodeType === Node.TEXT_NODE) return (node.textContent ?? "").length;
+  if (node.nodeName === "BR") return 1;
+  let n = 0;
+  node.childNodes.forEach((c) => (n += lenOf(c)));
+  return n;
+}
+
+// (container, offset) より前の文字数（<br>=1）を数える。toString は <br> を無視するため手動 walk。
+function charBefore(root: HTMLElement, container: Node, offset: number): number {
+  let count = 0;
+  let done = false;
+  const visit = (node: Node) => {
+    if (done) return;
+    if (node === container) {
+      if (node.nodeType === Node.TEXT_NODE) count += offset;
+      else for (let i = 0; i < offset && i < node.childNodes.length; i++) count += lenOf(node.childNodes[i]);
+      done = true;
+      return;
+    }
+    if (node.nodeType === Node.TEXT_NODE) { count += (node.textContent ?? "").length; return; }
+    if (node.nodeName === "BR") { count += 1; return; }
+    for (const ch of Array.from(node.childNodes)) { visit(ch); if (done) return; }
+  };
+  visit(root);
+  return count;
+}
+
 function getOffsets(root: HTMLElement): { start: number; end: number } | null {
   const sel = window.getSelection();
   if (!sel || !sel.rangeCount) return null;
   const range = sel.getRangeAt(0);
   if (!root.contains(range.commonAncestorContainer)) return null;
-  const pre = range.cloneRange();
-  pre.selectNodeContents(root);
-  pre.setEnd(range.startContainer, range.startOffset);
-  const start = pre.toString().length;
-  return { start, end: start + range.toString().length };
+  return {
+    start: charBefore(root, range.startContainer, range.startOffset),
+    end: charBefore(root, range.endContainer, range.endOffset),
+  };
 }
 
 function setOffsets(root: HTMLElement, start: number, end: number) {
@@ -206,22 +240,9 @@ export default function RichEditor({ node, style, className }: Props) {
           const { text, runs } = serialize();
           commitRich(id, text, runs);
           startEditing(null);
-        } else if (e.key === "Enter" && e.shiftKey) {
-          // Shift+Enter: 改行を \n テキストで挿入（<br> を避けてオフセット計算を単純化）
-          e.preventDefault();
-          const sel = window.getSelection();
-          if (sel && sel.rangeCount) {
-            const r = sel.getRangeAt(0);
-            r.deleteContents();
-            const tn = document.createTextNode("\n");
-            r.insertNode(tn);
-            r.setStartAfter(tn); r.collapse(true);
-            sel.removeAllRanges(); sel.addRange(r);
-            ignoreSync.current = true;
-            const { text, runs } = serialize();
-            setRichTransient(id, text, runs);
-          }
         }
+        // Shift+Enter は preventDefault せず、ブラウザ標準の改行(<br>)に任せる
+        // （末尾改行のフィラーも自動付与され、1回目から正しく表示される）。onInput で取り込む。
         e.stopPropagation();
       }}
     />

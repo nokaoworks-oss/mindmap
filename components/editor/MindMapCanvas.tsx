@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMapStore } from "@/lib/store/mapStore";
-import { layoutMindMap, computeBoundaryRects, computeRelationPaths, computeSummaryBraces, measureNode, wrapRuns, type LaidOutNode } from "@/lib/editor/layout";
+import { layoutMindMap, computeBoundaryRects, computeRelationPaths, computeSummaryBraces, measureNode, wrapRuns, previewConnectorPath, effectiveLayoutType, isSiblingStackVertical, type LaidOutNode } from "@/lib/editor/layout";
 import { getTheme } from "@/lib/editor/themes";
 import type { MindNode, NodeStyle } from "@/lib/editor/types";
 import { docRoots } from "@/lib/editor/types";
@@ -353,16 +353,10 @@ export default function MindMapCanvas({
     }
     if (!t) return null;
     const parentId = parentMapRef.current.get(t.id);
-    // arrangement of t's siblings: vertical stack (h-layout) vs horizontal row (v-layout)
-    const sibs = parentId ? nodesRef.current.filter((n) => parentMapRef.current.get(n.id) === parentId) : [];
-    let vertical = true;
-    if (sibs.length > 1) {
-      const xs = sibs.map((s) => s.x), ys = sibs.map((s) => s.y);
-      vertical = Math.max(...ys) - Math.min(...ys) >= Math.max(...xs) - Math.min(...xs);
-    } else if (parentId) {
-      const p = nodesRef.current.find((n) => n.id === parentId);
-      if (p) vertical = Math.abs(t.y - p.y) >= Math.abs(t.x - p.x);
-    }
+    // 兄弟の並び方向は位置推定ではなく、親の実効レイアウトから確定（同一レイアウト内で一貫）。
+    const vertical = parentId
+      ? isSiblingStackVertical(effectiveLayoutType(useMapStore.getState().doc, parentId))
+      : true;
     let mode: "child" | "before" | "after" = "child";
     if (parentId) {
       const rel = vertical ? (cy - (t.y - t.height / 2)) / t.height : (cx - (t.x - t.width / 2)) / t.width;
@@ -531,7 +525,7 @@ export default function MindMapCanvas({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      const typing = target.tagName === "TEXTAREA" || target.tagName === "INPUT";
+      const typing = target.tagName === "TEXTAREA" || target.tagName === "INPUT" || target.isContentEditable;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         if (e.shiftKey) redo();
@@ -555,6 +549,14 @@ export default function MindMapCanvas({
         return;
       }
       if (typing) return;
+      // Shift+1 = Central Topic のみ展開 / Shift+N = 第(N-1)階層まで展開 / Shift+0 = 全展開。
+      // 深さ (N-1) 以上を折りたたむ。Shift+数字は配列差で e.key が記号化するため e.code(DigitN) で判定。
+      if (e.shiftKey && /^Digit[0-9]$/.test(e.code)) {
+        e.preventDefault();
+        const d = Number(e.code.slice(5));
+        useMapStore.getState().collapseToLevel(d === 0 ? Infinity : d - 1);
+        return;
+      }
       const st = useMapStore.getState();
       if (e.key === "Escape" && st.linkingFrom !== null) {
         e.preventDefault();
@@ -602,6 +604,11 @@ export default function MindMapCanvas({
       } else if (e.key === " ") {
         e.preventDefault();
         toggleCollapse(id);
+      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        // 選択中ノードで印字可能キー → その文字でテキストを置き換えて編集開始（ダブルクリック不要）
+        e.preventDefault();
+        useMapStore.getState().setText(id, e.key);
+        startEditing(id);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -763,6 +770,7 @@ export default function MindMapCanvas({
                 }}
                 style={{ cursor: "pointer" }}
               >
+                {/* 背面は塗りのみ（選択ヒット領域兼背景）。枠線・ラベルは前面 overlay で描画 */}
                 <rect
                   x={b.x}
                   y={b.y}
@@ -770,16 +778,8 @@ export default function MindMapCanvas({
                   height={b.height}
                   rx={14}
                   fill={b.color}
-                  fillOpacity={0.07}
-                  stroke={b.color}
-                  strokeWidth={sel ? 2.5 : 1.5}
-                  strokeDasharray="6 4"
+                  fillOpacity={sel ? 0.12 : 0.07}
                 />
-                {b.label ? (
-                  <text x={b.x + 10} y={b.y + 14} fontSize={13} fontWeight={600} fill={b.color} fontFamily={fontFamily}>
-                    {b.label}
-                  </text>
-                ) : null}
               </g>
             );
           })}
@@ -802,7 +802,7 @@ export default function MindMapCanvas({
             const selected = selectedIds.includes(n.id);
             const isLinkSource = linkingFrom === n.id;
             const isMergeTarget = dropInfo?.targetId === n.id && dropInfo.mode === "child";
-            const linkStroke = isMergeTarget ? "#22c55e" : isLinkSource ? "#16a34a" : selected ? "#3b82f6" : st.border;
+            const linkStroke = isLinkSource ? "#16a34a" : selected ? "#3b82f6" : st.border;
             const mc = measureNode(n.node);
             const lines = mc.lines;
             // Scale the displayed image down if the node's final width/height (which the
@@ -834,6 +834,20 @@ export default function MindMapCanvas({
                     strokeWidth={1.5}
                   />
                 )}
+                {/* drop-as-child の対象親ノードを緑の破線で囲む（どの親に紐づくか明示） */}
+                {isMergeTarget && (
+                  <rect
+                    x={x - 5}
+                    y={y - 5}
+                    width={n.width + 10}
+                    height={n.height + 10}
+                    rx={radiusFor(st.shape, n.height) + 4}
+                    fill="none"
+                    stroke="#22c55e"
+                    strokeWidth={2}
+                    strokeDasharray="6 4"
+                  />
+                )}
                 {st.shape === "underline" ? (
                   <line x1={x} y1={n.y + n.height / 2} x2={x + n.width} y2={n.y + n.height / 2} stroke={st.border} strokeWidth={3} />
                 ) : (
@@ -845,7 +859,7 @@ export default function MindMapCanvas({
                     rx={radiusFor(st.shape, n.height)}
                     fill={st.background}
                     stroke={linkStroke}
-                    strokeWidth={selected || isLinkSource || isMergeTarget ? 2.5 : 1.5}
+                    strokeWidth={selected || isLinkSource ? 2.5 : 1.5}
                   />
                 )}
                 {displayImgW > 1 && (
@@ -994,9 +1008,39 @@ export default function MindMapCanvas({
                     </g>
                   );
                 })() : null}
+
+                {/* 選択中ノード(単一選択・編集中以外)に「子を追加」する青い + ボタン */}
+                {selected && selectedIds.length === 1 && editingId !== n.id ? (() => {
+                  // 折りたたみトグルが右にある場合はその外側に置く
+                  const hasRightToggle = n.node.children.length > 0 && !n.toggleAtBottom;
+                  const ax = n.x + n.width / 2 + (hasRightToggle ? 30 : 14);
+                  const ay = n.y;
+                  return (
+                    <g onPointerDown={(e) => { e.stopPropagation(); addChild(n.id); }} style={{ cursor: "pointer" }}>
+                      <title>子トピックを追加</title>
+                      <circle cx={ax} cy={ay} r={9} fill="#3b82f6" />
+                      <path d={`M${ax - 4},${ay} h8 M${ax},${ay - 4} v8`} stroke="#ffffff" strokeWidth={1.8} strokeLinecap="round" />
+                    </g>
+                  );
+                })() : null}
               </g>
             );
           })}
+
+          {/* 枠線(boundary)を前面に: 塗りは背面のまま、破線の枠とラベルをノードの上へ重ねる */}
+          {boundaryRects.map((b) => (
+            <g key={`bf-${b.id}`} style={{ pointerEvents: "none" }}>
+              <rect
+                x={b.x} y={b.y} width={b.width} height={b.height} rx={14}
+                fill="none" stroke={b.color} strokeWidth={b.id === boundarySelectedId ? 2.5 : 1.5} strokeDasharray="6 4"
+              />
+              {b.label ? (
+                <text x={b.x + 10} y={b.y + 14} fontSize={13} fontWeight={600} fill={b.color} fontFamily={fontFamily}>
+                  {b.label}
+                </text>
+              ) : null}
+            </g>
+          ))}
 
           {/* remote collaborators' live focus: colored ring + name pill on the node each is editing */}
           {remoteFoci.map((f) => {
@@ -1018,19 +1062,38 @@ export default function MindMapCanvas({
             );
           })}
 
-          {/* sibling reorder insertion indicator (green dashed line) */}
-          {dropInfo?.line && (
-            <line
-              x1={dropInfo.line.x1}
-              y1={dropInfo.line.y1}
-              x2={dropInfo.line.x2}
-              y2={dropInfo.line.y2}
-              stroke="#22c55e"
-              strokeWidth={3}
-              strokeDasharray="6 4"
-              strokeLinecap="round"
-            />
-          )}
+          {/* sibling reorder insertion indicator (green dashed line)。
+              兄弟挿入の親(対象ノードの親)を緑破線で囲み、挿入線と親を線でつないで紐づき先を明示。 */}
+          {dropInfo?.line && (() => {
+            const L = dropInfo.line;
+            const midX = (L.x1 + L.x2) / 2;
+            const midY = (L.y1 + L.y2) / 2;
+            const parentId = parentMap.get(dropInfo.targetId);
+            const parent = parentId ? nodes.find((n) => n.id === parentId) : null;
+            return (
+              <g style={{ pointerEvents: "none" }}>
+                <line x1={L.x1} y1={L.y1} x2={L.x2} y2={L.y2} stroke="#22c55e" strokeWidth={3} strokeDasharray="6 4" strokeLinecap="round" />
+                {parent && (
+                  <>
+                    <rect
+                      x={parent.x - parent.width / 2 - 5}
+                      y={parent.y - parent.height / 2 - 5}
+                      width={parent.width + 10}
+                      height={parent.height + 10}
+                      rx={10}
+                      fill="none"
+                      stroke="#22c55e"
+                      strokeWidth={2}
+                      strokeDasharray="6 4"
+                    />
+                    {/* 親のレイアウトに沿ったコネクタ形状で挿入位置へ伸ばす */}
+                    <path d={previewConnectorPath(doc, parent, { x: midX, y: midY, width: 80, height: 28 })} fill="none" stroke="#22c55e" strokeWidth={2} strokeDasharray="4 4" strokeLinecap="round" />
+                  </>
+                )}
+              </g>
+            );
+          })()}
+
 
           {/* summaries (braces) */}
           {summaryBraces.map((b) => {

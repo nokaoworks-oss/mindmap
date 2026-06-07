@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
-import { importJSON } from "@/lib/editor/export";
+import { importMapFile } from "@/lib/editor/export";
 
 interface MapRow {
   id: string;
@@ -188,8 +188,8 @@ export default function DashboardClient({
     if (!file) return;
     setBusy(true);
     try {
-      const doc = await importJSON(file);
-      const title = file.name.replace(/\.json$/i, "") || "インポートしたマップ";
+      const doc = await importMapFile(file);
+      const title = file.name.replace(/\.(json|md|markdown)$/i, "") || "インポートしたマップ";
       const res = await fetch("/api/maps", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -221,7 +221,7 @@ export default function DashboardClient({
           <input
             ref={fileInputRef}
             type="file"
-            accept=".json,application/json"
+            accept=".json,.md,.markdown,application/json,text/markdown"
             className="hidden"
             onChange={openFromFile}
           />
