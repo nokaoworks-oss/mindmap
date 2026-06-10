@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMapStore } from "@/lib/store/mapStore";
 import { getRuns } from "@/lib/editor/runs";
 import ColorPicker from "./ColorPicker";
@@ -277,7 +277,12 @@ const COLOR_PRESETS = [
 // 色を「ピッカー」「hex 値テキスト」「プリセットスウォッチ」で設定できる。
 function ColorField({ label, value, onChange, title }: { label: string; value: string; onChange: (v: string) => void; title?: string }) {
   const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
+  // 外部から value が変わったらテキストも同期（レンダー中の差分検知。effect 不要）。
+  const [prevValue, setPrevValue] = useState(value);
+  if (value !== prevValue) {
+    setPrevValue(value);
+    setText(value);
+  }
   const handleText = (v: string) => {
     setText(v);
     if (/^#[0-9a-fA-F]{6}$/.test(v) || /^#[0-9a-fA-F]{3}$/.test(v)) onChange(v);
@@ -344,7 +349,12 @@ export default function StylePanel() {
 
   // 文字サイズ手入力用の下書き。範囲外の途中打鍵で値が巻き戻らないようにする。
   const [fsDraft, setFsDraft] = useState<string | null>(null);
-  useEffect(() => { setFsDraft(null); }, [selectedIds[0]]);
+  // 選択ノードが変わったら下書きを破棄（レンダー中の差分検知。effect 不要）。
+  const [prevSelId, setPrevSelId] = useState(selectedIds[0]);
+  if (selectedIds[0] !== prevSelId) {
+    setPrevSelId(selectedIds[0]);
+    setFsDraft(null);
+  }
 
   const onPickImage = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

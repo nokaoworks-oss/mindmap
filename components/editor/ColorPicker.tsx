@@ -48,9 +48,9 @@ export default function ColorPicker({ value, onChange, trigger, title, noFill }:
   const rootRef = useRef<HTMLDivElement>(null);
   const nativeRef = useRef<HTMLInputElement>(null);
 
+  // ポップオーバーが開いている間だけ、外側クリックで閉じる（setState は含めない）。
   useEffect(() => {
     if (!open) return;
-    setRecent(getRecent());
     const onDoc = (e: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
     };
@@ -87,7 +87,7 @@ export default function ColorPicker({ value, onChange, trigger, title, noFill }:
       <button
         type="button"
         onMouseDown={(e) => e.preventDefault()} // textarea の選択を保ったまま開く
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => { if (!open) setRecent(getRecent()); setOpen((v) => !v); }}
         title={title}
         className="relative flex h-7 w-full cursor-pointer items-center justify-center rounded border border-gray-200 text-sm hover:bg-gray-50"
       >
