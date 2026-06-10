@@ -238,6 +238,10 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
             <path d="M5 19h14" />
           </svg>
         </ToolButton>
+        {/* 出力処理中だけ、アイコン直下に不確定プログレスバーを表示 */}
+        {exporting && (
+          <div className="indeterminate-bar absolute -bottom-0.5 left-0 right-0 h-0.5 overflow-hidden rounded bg-blue-100" />
+        )}
         {menuOpen && (
           <div className="absolute right-0 z-50 mt-1 w-44 rounded-md border border-gray-200 bg-white py-1 shadow-lg">
             <button
