@@ -84,6 +84,8 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
   const channelRef = useRef<RealtimeChannel | null>(null);
   // collapsible style sidebar
   const [panelOpen, setPanelOpen] = useState(true);
+  // 初期ドキュメントの読み込みが完了するまで canvas を描画しない（初期マップのちらつき防止）
+  const [ready, setReady] = useState(false);
   // ms timestamp of our last PUT; treat any postgres_changes within ~3s of that as our own echo.
   const lastSelfWriteAt = useRef<number>(0);
   // ms timestamp of our last version snapshot POST
@@ -100,11 +102,14 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
   // load once on mount: public-edit > cloud (?id=) > localStorage
   useEffect(() => {
     if (!senderId.current) senderId.current = makeSenderId();
+    // ドキュメント確定後に canvas を出す（初期マップが一瞬見える現象を防ぐ）
+    const markReady = () => setReady(true);
     if (publicEdit) {
       useMapStore.setState({ cloudMapId: publicEdit.mapId });
       useMapStore.getState().setDoc(publicEdit.initialDoc, true);
       useMapStore.setState({ title: publicEdit.initialTitle });
       useMapStore.getState().markClean();
+      markReady();
       return;
     }
     const id = new URLSearchParams(window.location.search).get("id");
@@ -121,13 +126,13 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
             useMapStore.getState().markClean();
           }
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(markReady); // 取得成否に関わらず canvas を表示
       return;
     }
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return;
-      const saved = JSON.parse(raw) as Saved;
+      const saved = raw ? (JSON.parse(raw) as Saved) : null;
       if (saved?.doc && (saved.doc as { root?: unknown }).root) {
         useMapStore.getState().setDoc(saved.doc as never, true);
         if (saved.title) useMapStore.setState({ title: saved.title });
@@ -136,6 +141,7 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
     } catch {
       /* ignore corrupt autosave */
     }
+    markReady();
   }, []);
 
   // debounced autosave + version snapshot
@@ -342,7 +348,19 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
       </div>
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div className="min-w-0 flex-1 overflow-hidden">
-          <MindMapCanvas remoteFoci={remoteFoci} remoteCursors={remoteCursors} onCursorMove={sendCursor} />
+          {ready ? (
+            <MindMapCanvas remoteFoci={remoteFoci} remoteCursors={remoteCursors} onCursorMove={sendCursor} />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center text-gray-400">
+              <div className="flex flex-col items-center gap-3">
+                <svg className="h-6 w-6 animate-spin" viewBox="0 0 24 24" fill="none">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                </svg>
+                <span className="text-sm">読み込み中…</span>
+              </div>
+            </div>
+          )}
         </div>
         {/* collapsible style sidebar: a toggle tab stays pinned to the panel's left edge */}
         <div className="relative flex shrink-0 bg-white">
