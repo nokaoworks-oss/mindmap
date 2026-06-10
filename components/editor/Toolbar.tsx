@@ -80,7 +80,6 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
   const [shareOpen, setShareOpen] = useState(false);
   const [versionOpen, setVersionOpen] = useState(false);
   const cloudMapId = useMapStore((s) => s.cloudMapId);
-  // プラン制限は表示しない（全機能利用可・🔒なし）
 
   const getDoc = () => useMapStore.getState().doc;
   const getTitle = () => useMapStore.getState().title;

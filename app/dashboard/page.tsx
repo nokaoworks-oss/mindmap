@@ -8,7 +8,7 @@ export default async function DashboardPage() {
       <div className="mx-auto max-w-xl p-10 text-center">
         <h1 className="mb-2 text-xl font-bold">セットアップが必要です</h1>
         <p className="text-gray-500">
-          ダッシュボード（クラウド保存・課金）を使うには、<code>.env.local</code> に Supabase / Stripe のキーを設定してください。
+          ダッシュボード（クラウド保存）を使うには、<code>.env.local</code> に Supabase のキーを設定してください。
           手順は <code>.env.local.example</code> を参照。
         </p>
       </div>
