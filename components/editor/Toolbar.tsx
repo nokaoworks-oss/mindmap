@@ -224,7 +224,7 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
           }}
           className="rounded border border-gray-200 bg-white px-2 py-1 text-sm"
         >
-          {THEMES.map((t) => (
+          {THEMES.filter((t) => t.id !== "blueprint").map((t) => (
             <option key={t.id} value={t.id}>
               {t.name}
             </option>

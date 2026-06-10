@@ -686,15 +686,26 @@ function layoutTable(rootData: MindNode, depth: number, branchIndex: number, ver
   const xPos: number[] = [0];
   for (let i = 0; i < numX; i++) xPos[i + 1] = xPos[i] + xW[i];
 
+  // 縦方向(y)の帯高。既定は ROW_H だが、画像など背の高いノードが収まるよう内容に合わせて広げる。
+  // 縦テーブルは leaf(row) が y 帯、横テーブルは depth(col) が y 帯（x 帯と対）。
+  const numY = vertical ? totalRows : totalCols;
+  const yBandOf = (c: Cell) => (vertical ? { start: c.row, span: c.lcount } : { start: c.col, span: c.spanCols });
+  const yH: number[] = new Array(numY).fill(ROW_H);
+  for (const c of cells) {
+    const { start, span } = yBandOf(c);
+    const h = measureNode(c.n).height;
+    for (let i = start; i < start + span; i++) yH[i] = Math.max(yH[i], Math.ceil(h / span));
+  }
+  const yPos: number[] = [0];
+  for (let i = 0; i < numY; i++) yPos[i + 1] = yPos[i] + yH[i];
+
   for (const c of cells) {
     const { start: xs, span: xspan } = xBandOf(c);
     const xExtent = xPos[xs + xspan] - xPos[xs];
     const xCenter = xPos[xs] + xExtent / 2;
-    // y 軸: 縦テーブルは row(leaf)×ROW_H、横テーブルは depth(col)×ROW_H
-    const yStart = vertical ? c.row : c.col;
-    const ySpan = vertical ? c.lcount : c.spanCols;
-    const yExtent = ySpan * ROW_H;
-    const yCenter = yStart * ROW_H + yExtent / 2;
+    const { start: ys, span: yspan } = yBandOf(c);
+    const yExtent = yPos[ys + yspan] - yPos[ys];
+    const yCenter = yPos[ys] + yExtent / 2;
     placed.set(c.n.id, {
       node: c.n,
       x: xCenter,

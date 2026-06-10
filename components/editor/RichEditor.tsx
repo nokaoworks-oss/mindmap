@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useMapStore } from "@/lib/store/mapStore";
 import { getRuns, type RichLike } from "@/lib/editor/runs";
 import type { TextRun } from "@/lib/editor/types";
@@ -149,28 +149,39 @@ interface Props {
   onSelectionChange: (sel: { start: number; end: number } | null) => void;
   onEnter?: () => void;  // Enter 確定後（既定: 何もしない）
   onTab?: () => void;    // Tab 確定後
+  onShiftTab?: () => void; // Shift+Tab 確定後（バック移動）
   onExit?: () => void;   // blur/Escape の確定後（編集モード解除など）
+  onDeleteEmpty?: () => void; // 空のときに Backspace/Delete → 対象ごと削除
 }
 
-export default function RichEditor({ target, style, className, onTransient, onCommit, onSelectionChange, onEnter, onTab, onExit }: Props) {
+export default function RichEditor({ target, style, className, onTransient, onCommit, onSelectionChange, onEnter, onTab, onShiftTab, onExit, onDeleteEmpty }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const composing = useRef(false);
   const ignoreSync = useRef(false); // 自分の入力由来の store 更新は再描画しない
   const skipBlur = useRef(false);
   const id = target.id;
 
-  // 初期内容を一度だけ流し込む（uncontrolled）
-  useEffect(() => {
+  // 初期内容を一度だけ流し込む（uncontrolled）。
+  // フォーカスは「同期」ではなく requestAnimationFrame で次フレームに遅延する。
+  // 同期フォーカスだと IME が未確定状態に切り替わる前に最初の keydown が処理され、
+  // 日本語入力の1文字目だけ半角になる（フォーカス直後の keydown が IME に渡らない）。
+  // 次フレームに遅らせることで IME が確定→未確定に切り替わる時間を確保し、1文字目から全角化する。
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     el.innerHTML = runsToHtml(getRuns(target));
-    el.focus();
-    const sel = window.getSelection();
-    const r = document.createRange();
-    r.selectNodeContents(el);
-    r.collapse(false);
-    sel?.removeAllRanges();
-    sel?.addRange(r);
+    const raf = requestAnimationFrame(() => {
+      const node = ref.current;
+      if (!node) return;
+      node.focus({ preventScroll: true });
+      const sel = window.getSelection();
+      const r = document.createRange();
+      r.selectNodeContents(node);
+      r.collapse(false); // 末尾にキャレット
+      sel?.removeAllRanges();
+      sel?.addRange(r);
+    });
+    return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
@@ -228,14 +239,23 @@ export default function RichEditor({ target, style, className, onTransient, onCo
         onExit?.();
       }}
       onKeyDown={(e) => {
+        // 空のとき Backspace/Delete → 対象ごと削除（クリック=編集UIでの単一ノード削除手段）
+        if ((e.key === "Backspace" || e.key === "Delete") && onDeleteEmpty && !composing.current) {
+          const cur = serialize();
+          if (cur.text === "") { e.preventDefault(); onDeleteEmpty(); return; }
+        }
         // onEnter/onTab が指定された対象（ノード）のみ Enter/Tab を横取り。
         // 未指定（吹き出し等）は既定動作 = Enter で改行、Tab はフォーカス移動で確定。
-        if ((e.key === "Enter" && !e.shiftKey && onEnter) || (e.key === "Tab" && onTab)) {
+        const isEnter = e.key === "Enter" && !e.shiftKey && !!onEnter;
+        const isTab = e.key === "Tab" && !e.shiftKey && !!onTab;
+        const isShiftTab = e.key === "Tab" && e.shiftKey && !!onShiftTab;
+        if (isEnter || isTab || isShiftTab) {
           e.preventDefault();
           const { text, runs } = serialize();
           onCommit(text, runs);
           skipBlur.current = true;
-          if (e.key === "Tab") onTab?.();
+          if (isShiftTab) onShiftTab?.();
+          else if (isTab) onTab?.();
           else onEnter?.();
         } else if (e.key === "Escape") {
           e.preventDefault();

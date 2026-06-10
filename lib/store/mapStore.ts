@@ -96,6 +96,7 @@ interface MapState {
   setRegionSelection: (nodeIds: string[], calloutIds: string[]) => void; // 範囲選択/Ctrl+A（ノード＋吹き出し）
   selectBoundary: (id: string | null) => void;
   startEditing: (id: string | null) => void;
+  stopEditing: () => void; // 編集だけ終了（選択は維持）
   startEditingCallout: (id: string) => void; // 吹き出しをインライン編集開始
   setText: (id: string, text: string) => void;
   setTextTransient: (id: string, text: string) => void;
@@ -104,6 +105,8 @@ interface MapState {
   commitRich: (id: string, text: string, runs: TextRun[]) => void;       // 確定(履歴あり)
   addChild: (parentId: string) => void;
   addSibling: (id: string) => void;
+  navigateBack: (id: string) => void; // Shift+Tab: 直前の兄弟（無ければ親）へ選択を移す
+  navigateDir: (id: string, dir: "up" | "down" | "left" | "right") => void; // 十字キー移動（該当なしは何もしない）
   pasteLines: (id: string, lines: string[]) => void;
   deleteNode: (id: string) => void;
   deleteSelection: (nodeIds: string[], calloutIds: string[]) => void; // 複数ノード＋吹き出しを1回の履歴で削除
@@ -215,6 +218,7 @@ export const useMapStore = create<MapState>((set, get) => {
     selectRelation: (id) => set({ relationSelectedId: id, selectedIds: [], boundarySelectedId: null, summarySelectedId: null, calloutSelectedId: null, selectedCalloutIds: [], editingId: null }),
     selectSummary: (id) => set({ summarySelectedId: id, selectedIds: [], boundarySelectedId: null, relationSelectedId: null, calloutSelectedId: null, selectedCalloutIds: [], editingId: null }),
     startEditing: (id) => set({ editingId: id, editingSel: null, selectedIds: id ? [id] : [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null, selectedCalloutIds: [] }),
+    stopEditing: () => set({ editingId: null, editingSel: null }),
     startEditingCallout: (id) => set({ editingId: id, editingSel: null, calloutSelectedId: id, selectedIds: [], selectedCalloutIds: [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null }),
     setRegionSelection: (nodeIds, calloutIds) => set({ selectedIds: nodeIds, selectedCalloutIds: calloutIds, calloutSelectedId: null, boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, editingId: null }),
 
@@ -281,7 +285,7 @@ export const useMapStore = create<MapState>((set, get) => {
         f.node.children.push(child);
         return child.id;
       });
-      if (newId) set({ editingId: null }); // 追加したノードは選択状態にする(編集モードにしない)
+      if (newId) set({ editingId: newId }); // 追加ノードを編集モードに（そのまま名前入力＝IME可）
     },
 
     addSibling: (id) => {
@@ -304,7 +308,34 @@ export const useMapStore = create<MapState>((set, get) => {
         f.parent.children.splice(idx + 1, 0, sib);
         return sib.id;
       });
-      if (newId) set({ editingId: null }); // 追加したノードは選択状態にする(編集モードにしない)
+      if (newId) set({ editingId: newId }); // 追加ノードを編集モードに（そのまま名前入力＝IME可）
+    },
+
+    // Shift+Tab のバック移動: ①直前の兄弟（=同列で親に近い側）へ。②兄弟が無ければ親へ。
+    // root（親なし）は移動先が無いので何もしない。
+    navigateBack: (id) => {
+      const f = findIn(get().doc, id);
+      if (!f || !f.parent) return;
+      const idx = f.parent.children.findIndex((c) => c.id === id);
+      const target = idx > 0 ? f.parent.children[idx - 1].id : f.parent.id;
+      get().select(target);
+    },
+
+    // 十字キー移動。上=親 / 下=先頭の子 / 左=直前の兄弟 / 右=直後の兄弟。該当が無ければ移動しない。
+    navigateDir: (id, dir) => {
+      const f = findIn(get().doc, id);
+      if (!f) return;
+      let target: string | null = null;
+      if (dir === "up") {
+        target = f.parent ? f.parent.id : null;
+      } else if (dir === "down") {
+        if (!f.node.collapsed && f.node.children.length) target = f.node.children[0].id;
+      } else if (f.parent) {
+        const idx = f.parent.children.findIndex((c) => c.id === id);
+        if (dir === "left" && idx > 0) target = f.parent.children[idx - 1].id;
+        else if (dir === "right" && idx < f.parent.children.length - 1) target = f.parent.children[idx + 1].id;
+      }
+      if (target) get().select(target);
     },
 
     // Paste text into a node: the node takes the first line; remaining lines become nodes too.
@@ -335,8 +366,11 @@ export const useMapStore = create<MapState>((set, get) => {
         if (d.root.id === id) return;
         const f = findIn(d, id);
         if (!f) return;
+        // 削除後の選択先: ①直前の兄弟（同列で親に近い側）。②無ければ親。
+        let focusId: string | undefined;
         if (f.parent) {
           const idx = f.parent.children.findIndex((c) => c.id === id);
+          focusId = idx > 0 ? f.parent.children[idx - 1].id : f.parent.id;
           f.parent.children.splice(idx, 1);
         } else {
           // a floating root — remove it from the floating list
@@ -355,7 +389,7 @@ export const useMapStore = create<MapState>((set, get) => {
         if (d.relations) {
           d.relations = d.relations.filter((r) => alive(r.from) && alive(r.to));
         }
-        return f.parent ? f.parent.id : undefined;
+        return focusId;
       }),
 
     // 複数ノード＋吹き出しを「1回の commit」で削除。Ctrl+A など大量選択でも undo 1回で全復元できる。
@@ -610,13 +644,13 @@ export const useMapStore = create<MapState>((set, get) => {
         if (f) f.node.icon = icon;
       }),
 
-    // アイコンをテキストの先頭に挿入する（全レイアウト共通: node.text を変更するだけ）。
+    // アイコンをテキストの先頭にトグルで挿入/削除する（既に先頭にあれば外す）。
     prependIcon: (id, icon) =>
       commit((d) => {
         const f = findIn(d, id);
         if (!f) return;
         const cur = f.node.text ?? "";
-        const next = cur.startsWith(icon) ? cur : icon + cur;
+        const next = cur.startsWith(icon) ? cur.slice(icon.length) : icon + cur;
         setRuns(f.node, remapRuns(getRuns(f.node), cur, next));
         f.node.text = next;
       }),

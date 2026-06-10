@@ -531,7 +531,8 @@ export default function MindMapCanvas({
           // regular node not dropped on a target — snap back to the tidy auto-layout
           useMapStore.getState().cancelInteraction();
         } else if (nd.wasSelected) {
-          // a click (no drag) on an already-selected node enters text editing
+          // 既に選択済みのノードを再クリック → 編集開始。
+          // 未選択ノードの初回クリックは選択のみ（十字キー移動を可能にするため編集には入らない）。
           useMapStore.getState().startEditing(nd.id);
         }
         return;
@@ -654,20 +655,33 @@ export default function MindMapCanvas({
       if (!id) return;
       if (e.key === "Tab") {
         e.preventDefault();
-        addChild(id);
+        if (e.shiftKey) st.navigateBack(id); // Shift+Tab: 直前の兄弟（無ければ親）へ
+        else addChild(id);
       } else if (e.key === "Enter") {
         e.preventDefault();
         addSibling(id);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        st.navigateDir(id, "up");
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        st.navigateDir(id, "down");
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        st.navigateDir(id, "left");
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        st.navigateDir(id, "right");
       } else if (e.key === "F2") {
         e.preventDefault();
         startEditing(id);
       } else if (e.key === " ") {
         e.preventDefault();
         toggleCollapse(id);
-      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        // 選択中ノードで印字可能キー → その文字でテキストを置き換えて編集開始（ダブルクリック不要）
+      } else if ((e.key.length === 1 || e.keyCode === 229 || e.isComposing) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        // 選択中ノードで印字キー/IME → 文字は自前で挿入せず「編集モードに入るだけ」。
+        // 自前で1文字目を入れると IME を通らず半角になるため。文字入力は編集エディタに任せる。
         e.preventDefault();
-        useMapStore.getState().setText(id, e.key);
         startEditing(id);
       }
     };
@@ -756,18 +770,49 @@ export default function MindMapCanvas({
   const editingNode = editingId ? nodes.find((n) => n.id === editingId) : null;
   const editingCallout = editingId ? (doc.callouts ?? []).find((c) => c.id === editingId) : null;
 
+  // 編集中も画像を見せ続けるための「画像分の上余白」(content 単位)。
+  // >0 ならエディタ背景を透明にし、SVG 側で描かれている画像をそのまま見せ、
+  // テキストは画像の下から始まるよう paddingTop を入れる（画像と文字が重ならない）。
+  const editNodeImgPad = (() => {
+    if (!editingNode) return 0;
+    const mc = measureNode(editingNode.node);
+    if (mc.imgW <= 0) return 0;
+    const textH = mc.hasText ? mc.lines.length * mc.lineH : 0;
+    const maxImgW = Math.max(0, editingNode.width - 32);
+    const maxImgH = Math.max(0, editingNode.height - 18 - textH);
+    const ratio = Math.min(1, maxImgW / mc.imgW, maxImgH / mc.imgH);
+    const imgH = mc.imgH * ratio;
+    if (imgH <= 1) return 0;
+    const gap = mc.hasText ? 6 : 0;
+    const contentH = imgH + gap + textH;
+    const topOffset = Math.max(0, (editingNode.height - contentH) / 2); // contentTop - nodeTop
+    return topOffset + imgH + gap;
+  })();
+  const editCalloutImgPad = (() => {
+    if (!editingCallout?.image || editingCallout.image.w <= 0) return 0;
+    const c = editingCallout;
+    const pad = 10;
+    const innerW = Math.max(4, c.w - pad * 2);
+    const innerH = Math.max(0, c.h - pad * 2);
+    const hasTxt = !!(c.text || c.icon);
+    const maxH = hasTxt ? innerH * 0.6 : innerH;
+    const r = Math.max(0, Math.min(innerW / c.image!.w, maxH / c.image!.h)) * (c.image!.scale ?? 1);
+    const imgH = c.image!.h * r;
+    return imgH <= 1 ? 0 : pad + imgH;
+  })();
+
   // Document-level paste: works even when no input is focused (a node is just selected).
   //  - image in clipboard => attach to the selected/edited node
   //  - text while editing  => let the textarea insert it (newlines preserved)
   //  - text while a node is selected => split lines into multiple nodes
   useEffect(() => {
     const handler = (e: ClipboardEvent) => {
-      // input/textarea/contenteditable にフォーカスがある時はブラウザ標準の貼り付けに任せる
       const tgt = e.target as HTMLElement | null;
-      if (tgt && (tgt.tagName === "INPUT" || tgt.tagName === "TEXTAREA" || tgt.isContentEditable)) return;
+      const inField = !!tgt && (tgt.tagName === "INPUT" || tgt.tagName === "TEXTAREA" || tgt.isContentEditable);
       const st = useMapStore.getState();
       const cd = e.clipboardData;
       if (!cd) return;
+      // 画像はフォーカス状態に関わらずノード/吹き出しへ添付する（編集中の contentEditable へインライン挿入させない）
       const imgItem = Array.from(cd.items).find((it) => it.type.startsWith("image/"));
       if (imgItem) {
         const file = imgItem.getAsFile();
@@ -790,7 +835,8 @@ export default function MindMapCanvas({
         }
         return;
       }
-      if (st.editingId) return; // textarea handles text paste (keeps newlines)
+      // テキストはフィールド入力中ならブラウザ標準の貼り付けに任せる（改行・部分スタイル維持）
+      if (inField || st.editingId) return;
       const targetId = st.selectedIds[st.selectedIds.length - 1] ?? null;
       if (!targetId) return;
       const lines = (cd.getData("text") || "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
@@ -915,7 +961,11 @@ export default function MindMapCanvas({
                   />
                 )}
                 {st.shape === "underline" ? (
-                  <line x1={x} y1={n.y + n.height / 2} x2={x + n.width} y2={n.y + n.height / 2} stroke={st.border} strokeWidth={2} />
+                  <>
+                    {/* 透明の当たり判定（テキスト無しでもノード全体をクリック/選択できる） */}
+                    <rect x={x} y={n.y - n.height / 2} width={n.width} height={n.height} fill="transparent" />
+                    <line x1={x} y1={n.y + n.height / 2} x2={x + n.width} y2={n.y + n.height / 2} stroke={st.border} strokeWidth={2} />
+                  </>
                 ) : (
                   <rect
                     x={x}
@@ -1093,8 +1143,8 @@ export default function MindMapCanvas({
                   );
                 })() : null}
 
-                {/* 選択中ノード(単一選択・編集中以外)に「子を追加」する青い + ボタン */}
-                {selected && selectedIds.length === 1 && editingId !== n.id ? (() => {
+                {/* 単一選択（クリックで編集状態）に「子を追加」する青い + ボタン。編集中も表示する。 */}
+                {selected && selectedIds.length === 1 ? (() => {
                   // 折りたたみトグルが右にある場合はその外側に置く
                   const hasRightToggle = n.node.children.length > 0 && !n.toggleAtBottom;
                   const ax = n.x + n.width / 2 + (hasRightToggle ? 30 : 14);
@@ -1258,6 +1308,7 @@ export default function MindMapCanvas({
                 {/* label: shown only when set (default has no text); double-click to edit */}
                 {r.label && labelEdit?.id !== r.id && (
                   <text x={r.labelX} y={r.labelY} textAnchor="middle" dominantBaseline="central" fontSize={12} fill={r.color} fontFamily={fontFamily}
+                    stroke="#ffffff" strokeWidth={4} paintOrder="stroke" strokeLinejoin="round"
                     style={{ cursor: "text" }}
                     onDoubleClick={(e) => { e.stopPropagation(); setLabelEdit({ kind: "relation", id: r.id, x: r.labelX, y: r.labelY, value: r.label }); }}>
                     {r.label}
@@ -1454,8 +1505,6 @@ export default function MindMapCanvas({
       })()}
 
       {editingNode ? (
-        // contentEditable のリッチエディタ。編集要素自体がスタイルを持つため、入力中も
-        // 太字/斜体/下線/色が正しく見え、キャレットも一致する。IME/キャレット復元は RichEditor 内で処理。
         <RichEditor
           key={editingNode.id}
           target={editingNode.node}
@@ -1464,7 +1513,9 @@ export default function MindMapCanvas({
           onSelectionChange={setEditingSel}
           onEnter={() => addSibling(editingNode.id)}
           onTab={() => addChild(editingNode.id)}
-          onExit={() => startEditing(null)}
+          onShiftTab={() => useMapStore.getState().navigateBack(editingNode.id)}
+          onExit={() => useMapStore.getState().stopEditing()}
+          onDeleteEmpty={() => deleteNode(editingNode.id)}
           className="absolute z-10 overflow-hidden rounded-lg border-2 border-blue-500 px-2 py-1 text-left leading-tight outline-none"
           style={{
             left: vp.tx + (editingNode.x - editingNode.width / 2) * vp.scale,
@@ -1474,7 +1525,8 @@ export default function MindMapCanvas({
             fontSize: resolvedStyle(editingNode, theme).fontSize * vp.scale,
             fontWeight: resolvedStyle(editingNode, theme).fontWeight,
             fontFamily: editingNode.node.style?.fontFamily ?? fontFamily,
-            background: resolvedStyle(editingNode, theme).background,
+            background: editNodeImgPad > 0 ? "transparent" : resolvedStyle(editingNode, theme).background,
+            paddingTop: editNodeImgPad > 0 ? editNodeImgPad * vp.scale : undefined,
             color: resolvedStyle(editingNode, theme).color,
             caretColor: resolvedStyle(editingNode, theme).color,
             whiteSpace: "pre-wrap",
@@ -1500,7 +1552,8 @@ export default function MindMapCanvas({
             height: editingCallout.h * vp.scale,
             fontSize: (editingCallout.fontSize ?? 14) * vp.scale,
             fontFamily,
-            background: editingCallout.background ?? "#ffffff",
+            background: editCalloutImgPad > 0 ? "transparent" : (editingCallout.background ?? "#ffffff"),
+            paddingTop: editCalloutImgPad > 0 ? editCalloutImgPad * vp.scale : undefined,
             color: "#1f2937",
             caretColor: "#1f2937",
             whiteSpace: "pre-wrap",
