@@ -189,7 +189,9 @@ async function rasterize(svgEl: SVGSVGElement, doc: MindDoc, scale = 2) {
   const canvas = document.createElement("canvas");
   canvas.width = width * scale;
   canvas.height = height * scale;
-  const ctx = canvas.getContext("2d")!;
+  // alpha 無し（不透明）で描画する。背景は不透明の塗りつぶし済みなので見た目は変わらず、
+  // PNG からアルファ層が消えて軽くなり、PDF 側でも透明マスク(SMask)の二重格納を防げる。
+  const ctx = canvas.getContext("2d", { alpha: false })!;
   ctx.scale(scale, scale);
   ctx.drawImage(img, 0, 0, width, height);
   return { canvas, width, height };
@@ -212,7 +214,9 @@ export async function exportPDF(svgEl: SVGSVGElement, doc: MindDoc, title: strin
     orientation: width >= height ? "landscape" : "portrait",
     unit: "pt",
     format: [width, height],
+    compress: true, // PDF ストリームを zlib 圧縮してファイルサイズを削減
   });
-  pdf.addImage(canvas.toDataURL("image/png"), "PNG", 0, 0, width, height);
+  // 第8引数 "FAST" = 画像を可逆圧縮(deflate)で埋め込む（画質劣化なし）。
+  pdf.addImage(canvas.toDataURL("image/png"), "PNG", 0, 0, width, height, undefined, "FAST");
   pdf.save(`${safeName(title)}.pdf`);
 }
