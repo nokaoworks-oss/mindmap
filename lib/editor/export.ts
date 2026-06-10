@@ -183,9 +183,15 @@ function svgToImage(svg: string): Promise<HTMLImageElement> {
   });
 }
 
-async function rasterize(svgEl: SVGSVGElement, doc: MindDoc, scale = 2) {
-  const { svg, width, height } = buildStandaloneSvg(svgEl, doc);
-  const img = await svgToImage(svg);
+// 出力の進捗(0..1)を呼び出し側へ通知するコールバック。各段階の境目で呼ぶ。
+export type ProgressFn = (ratio: number) => void;
+
+async function rasterize(svgEl: SVGSVGElement, doc: MindDoc, scale = 2, onProgress?: ProgressFn) {
+  onProgress?.(0.1);
+  const { svg, width, height } = buildStandaloneSvg(svgEl, doc); // レイアウト計算＋SVG構築
+  onProgress?.(0.3);
+  const img = await svgToImage(svg); // 画像デコード（大きいマップではここが重い）
+  onProgress?.(0.6);
   const canvas = document.createElement("canvas");
   canvas.width = width * scale;
   canvas.height = height * scale;
@@ -194,29 +200,33 @@ async function rasterize(svgEl: SVGSVGElement, doc: MindDoc, scale = 2) {
   const ctx = canvas.getContext("2d", { alpha: false })!;
   ctx.scale(scale, scale);
   ctx.drawImage(img, 0, 0, width, height);
+  onProgress?.(0.8);
   return { canvas, width, height };
 }
 
-export async function exportPNG(svgEl: SVGSVGElement, doc: MindDoc, title: string) {
-  const { canvas } = await rasterize(svgEl, doc, 2);
+export async function exportPNG(svgEl: SVGSVGElement, doc: MindDoc, title: string, onProgress?: ProgressFn) {
+  const { canvas } = await rasterize(svgEl, doc, 2, onProgress);
   await new Promise<void>((resolve) =>
     canvas.toBlob((blob) => {
       if (blob) download(blob, `${safeName(title)}.png`);
+      onProgress?.(1);
       resolve();
     }, "image/png")
   );
 }
 
-export async function exportPDF(svgEl: SVGSVGElement, doc: MindDoc, title: string) {
+export async function exportPDF(svgEl: SVGSVGElement, doc: MindDoc, title: string, onProgress?: ProgressFn) {
   const { jsPDF } = await import("jspdf");
-  const { canvas, width, height } = await rasterize(svgEl, doc, 2);
+  const { canvas, width, height } = await rasterize(svgEl, doc, 2, onProgress);
   const pdf = new jsPDF({
     orientation: width >= height ? "landscape" : "portrait",
     unit: "pt",
     format: [width, height],
     compress: true, // PDF ストリームを zlib 圧縮してファイルサイズを削減
   });
+  onProgress?.(0.9);
   // 第8引数 "FAST" = 画像を可逆圧縮(deflate)で埋め込む（画質劣化なし）。
   pdf.addImage(canvas.toDataURL("image/png"), "PNG", 0, 0, width, height, undefined, "FAST");
   pdf.save(`${safeName(title)}.pdf`);
+  onProgress?.(1);
 }

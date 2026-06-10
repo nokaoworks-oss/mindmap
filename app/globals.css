@@ -41,19 +41,3 @@ body {
   color: var(--foreground);
   font-family: "Segoe UI", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
 }
-
-/* 出力など、所要時間が読めない処理中に出す不確定プログレスバー（バーが左右に往復する）。 */
-@keyframes indeterminate-bar {
-  0% { left: -40%; width: 40%; }
-  50% { left: 30%; width: 50%; }
-  100% { left: 100%; width: 40%; }
-}
-.indeterminate-bar::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  border-radius: inherit;
-  background: #3b82f6;
-  animation: indeterminate-bar 1s ease-in-out infinite;
-}

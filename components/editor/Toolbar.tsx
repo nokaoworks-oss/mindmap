@@ -76,6 +76,7 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
 
   const fileRef = useRef<HTMLInputElement>(null);
   const [exporting, setExporting] = useState(false);
+  const [progress, setProgress] = useState(0); // 出力進捗 0..1
   const [menuOpen, setMenuOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [versionOpen, setVersionOpen] = useState(false);
@@ -85,15 +86,18 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
   const getTitle = () => useMapStore.getState().title;
   const svg = () => document.getElementById("mindmap-svg") as SVGSVGElement | null;
 
-  const runExport = async (fn: () => Promise<void> | void) => {
+  const runExport = async (fn: (onProgress: (r: number) => void) => Promise<void> | void) => {
     setMenuOpen(false);
     setExporting(true);
+    setProgress(0.05); // 開始直後に少しだけ進めて「動いている」ことを示す
     try {
-      await fn();
+      await fn((r) => setProgress(r));
+      setProgress(1);
     } catch (e) {
       alert(`エクスポートに失敗しました: ${e instanceof Error ? e.message : e}`);
     } finally {
-      setExporting(false);
+      // 完了バーを一瞬見せてから消す
+      setTimeout(() => { setExporting(false); setProgress(0); }, 250);
     }
   };
 
@@ -238,21 +242,26 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
             <path d="M5 19h14" />
           </svg>
         </ToolButton>
-        {/* 出力処理中だけ、アイコン直下に不確定プログレスバーを表示 */}
+        {/* 出力処理中だけ、アイコン直下に進捗バーを表示（実際の段階に応じて伸びる） */}
         {exporting && (
-          <div className="indeterminate-bar absolute -bottom-0.5 left-0 right-0 h-0.5 overflow-hidden rounded bg-blue-100" />
+          <div className="absolute -bottom-0.5 left-0 right-0 h-0.5 overflow-hidden rounded bg-blue-100">
+            <div
+              className="h-full rounded bg-blue-500 transition-[width] duration-200 ease-out"
+              style={{ width: `${Math.round(progress * 100)}%` }}
+            />
+          </div>
         )}
         {menuOpen && (
           <div className="absolute right-0 z-50 mt-1 w-44 rounded-md border border-gray-200 bg-white py-1 shadow-lg">
             <button
               className="block w-full px-3 py-1.5 text-left text-sm hover:bg-gray-50"
-              onClick={() => runExport(() => exportPNG(svg()!, getDoc(), getTitle()))}
+              onClick={() => runExport((p) => exportPNG(svg()!, getDoc(), getTitle(), p))}
             >
               PNG画像
             </button>
             <button
               className="block w-full px-3 py-1.5 text-left text-sm hover:bg-gray-50"
-              onClick={() => runExport(() => exportPDF(svg()!, getDoc(), getTitle()))}
+              onClick={() => runExport((p) => exportPDF(svg()!, getDoc(), getTitle(), p))}
             >
               PDF
             </button>
