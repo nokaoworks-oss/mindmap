@@ -1,8 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { importMapFile } from "@/lib/editor/export";
+import { useUserPlan } from "@/lib/hooks/useUserPlan";
+import { canCreateMap, canImport } from "@/lib/plans";
 
 interface MapRow {
   id: string;
@@ -63,6 +66,12 @@ export default function DashboardClient({
   const [renameValue, setRenameValue] = useState("");
   const [taggingId, setTaggingId] = useState<string | null>(null);
   const [tagValue, setTagValue] = useState("");
+
+  // プラン制限（Free は インポート不可・マップ2件まで）。
+  const me = useUserPlan();
+  const importAllowed = canImport(me.plan);
+  const createAllowed = canCreateMap(me.plan, maps.length);
+  const isFree = me.plan.id === "free";
 
   const allTags = useMemo(() => {
     const set = new Set<string>();
@@ -225,15 +234,29 @@ export default function DashboardClient({
             className="hidden"
             onChange={openFromFile}
           />
+          {isFree && (
+            <Link
+              href="/pricing"
+              className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-medium text-amber-700 hover:bg-amber-100"
+              title="Pro にアップグレード"
+            >
+              Pro にアップグレード
+            </Link>
+          )}
           <button
             onClick={() => fileInputRef.current?.click()}
-            disabled={busy}
-            className="rounded-lg border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50 disabled:opacity-50"
-            title="エクスポートした JSON ファイルを開く"
+            disabled={busy || !importAllowed}
+            className="rounded-lg border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+            title={importAllowed ? "エクスポートした JSON ファイルを開く" : "インポートはProプラン限定です"}
           >
             ファイルを開く
           </button>
-          <button onClick={createMap} disabled={busy} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+          <button
+            onClick={createMap}
+            disabled={busy || !createAllowed}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            title={createAllowed ? "新しいマップを作成" : `Freeプランで作成できるマップは${me.plan.maxMaps}件までです`}
+          >
             ＋ 新規マップ
           </button>
           <form action="/api/auth/signout" method="POST">

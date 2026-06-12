@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { getStripe, PRO_PRICE_ID, APP_URL, isStripeConfigured } from "@/lib/stripe/stripe";
+import { getStripe, priceIdForInterval, APP_URL, isStripeConfigured } from "@/lib/stripe/stripe";
 
-export async function POST() {
+export async function POST(req: Request) {
   if (!isStripeConfigured()) {
     return NextResponse.json({ error: "Stripe not configured" }, { status: 503 });
   }
+
+  const body = await req.json().catch(() => ({} as { interval?: string }));
+  const interval: "month" | "year" = body?.interval === "year" ? "year" : "month";
 
   const supabase = await createClient();
   const {
@@ -34,7 +37,7 @@ export async function POST() {
   const session = await stripe.checkout.sessions.create({
     mode: "subscription",
     customer: customerId,
-    line_items: [{ price: PRO_PRICE_ID(), quantity: 1 }],
+    line_items: [{ price: priceIdForInterval(interval), quantity: 1 }],
     success_url: `${APP_URL()}/dashboard?upgraded=1`,
     cancel_url: `${APP_URL()}/pricing`,
     metadata: { user_id: user.id },

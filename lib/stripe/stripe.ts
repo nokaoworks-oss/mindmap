@@ -16,4 +16,13 @@ export function isStripeConfigured() {
 }
 
 export const PRO_PRICE_ID = () => process.env.STRIPE_PRICE_PRO_MONTHLY!;
+
+// 月額/年額の Price ID を解決する。年額(STRIPE_PRICE_PRO_ANNUAL)が未設定なら月額にフォールバックする。
+export function priceIdForInterval(interval: "month" | "year"): string {
+  if (interval === "year" && process.env.STRIPE_PRICE_PRO_ANNUAL) {
+    return process.env.STRIPE_PRICE_PRO_ANNUAL;
+  }
+  return process.env.STRIPE_PRICE_PRO_MONTHLY!;
+}
+
 export const APP_URL = () => process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";

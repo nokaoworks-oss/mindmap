@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createAdminClient } from "@/lib/supabase/server";
 import { planFor, canCreateMap } from "@/lib/plans";
 
 type Params = { params: Promise<{ id: string }> };
@@ -36,7 +36,10 @@ export async function POST(_req: Request, { params }: Params) {
   if (gErr) return NextResponse.json({ error: gErr.message }, { status: 500 });
   if (!original) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  const { data: created, error: iErr } = await supabase
+  // 元マップの select は user クライアント（RLS）なので他人のマップは 404。
+  // INSERT は revoke 済み（migration 0006）のため service_role で行う。
+  const admin = createAdminClient();
+  const { data: created, error: iErr } = await admin
     .from("mindmaps")
     .insert({
       owner_id: user.id,

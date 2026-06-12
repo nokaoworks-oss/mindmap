@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createAdminClient } from "@/lib/supabase/server";
+import { planFor, canUseHistory } from "@/lib/plans";
 
 type Params = { params: Promise<{ id: string; vid: string }> };
 
@@ -33,6 +34,12 @@ export async function POST(_req: Request, { params }: Params) {
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  // 復元も履歴機能の一部。Pro プラン限定。
+  const { data: profile } = await supabase.from("profiles").select("plan").eq("id", user.id).maybeSingle();
+  if (!canUseHistory(planFor(profile?.plan))) {
+    return NextResponse.json({ error: "PLAN_LIMIT", message: "履歴機能はProプラン限定です。" }, { status: 403 });
+  }
+
   const { data: version, error: vErr } = await supabase
     .from("mindmap_versions")
     .select("doc, title")
@@ -42,18 +49,19 @@ export async function POST(_req: Request, { params }: Params) {
   if (!version) return NextResponse.json({ error: "Version not found" }, { status: 404 });
 
   // snapshot current before overwriting
+  // user クライアント（RLS）の select が所有権チェックを兼ねる。非所有者は 404。
   const { data: current } = await supabase
     .from("mindmaps")
     .select("title, doc")
     .eq("id", id)
     .maybeSingle();
-  if (current) {
-    await supabase.from("mindmap_versions").insert({
-      map_id: id,
-      title: current.title,
-      doc: current.doc,
-    });
-  }
+  if (!current) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  // INSERT は revoke 済み（migration 0006）のため service_role で行う。
+  await createAdminClient().from("mindmap_versions").insert({
+    map_id: id,
+    title: current.title,
+    doc: current.doc,
+  });
 
   const { error } = await supabase
     .from("mindmaps")

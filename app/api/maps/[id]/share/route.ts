@@ -1,8 +1,27 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createAdminClient } from "@/lib/supabase/server";
+import { planFor, canShare } from "@/lib/plans";
 import { randomBytes } from "node:crypto";
 
 type Params = { params: Promise<{ id: string }> };
+
+// 共有機能は Pro プラン限定。サーバー側でも必ず弾く（クライアントの無効化だけに頼らない）。
+async function assertCanShare(supabase: Awaited<ReturnType<typeof createClient>>, userId: string) {
+  const { data: profile } = await supabase.from("profiles").select("plan").eq("id", userId).maybeSingle();
+  return canShare(planFor(profile?.plan));
+}
+
+// public_token / public_can_edit は authenticated から UPDATE を revoke 済み（migration 0006、
+// 共有の直叩き回避防止）。所有権を user クライアント（RLS）の select で確認してから
+// service_role で書き込む、を全ハンドラ共通とする。
+async function getOwnedMap(supabase: Awaited<ReturnType<typeof createClient>>, id: string) {
+  const { data } = await supabase
+    .from("mindmaps")
+    .select("id, public_token, public_can_edit")
+    .eq("id", id)
+    .maybeSingle();
+  return data; // RLS により所有者以外は null
+}
 
 // POST: 公開トークンを発行（既存があれば返す）。body の canEdit で編集権限を初期設定。
 export async function POST(req: Request, { params }: Params) {
@@ -12,20 +31,21 @@ export async function POST(req: Request, { params }: Params) {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await assertCanShare(supabase, user.id))) {
+    return NextResponse.json({ error: "PLAN_LIMIT", message: "共有機能はProプラン限定です。" }, { status: 403 });
+  }
 
   const body = await req.json().catch(() => ({} as { canEdit?: boolean }));
   const canEdit = Boolean(body?.canEdit);
 
-  const { data: existing } = await supabase
-    .from("mindmaps")
-    .select("public_token, public_can_edit")
-    .eq("id", id)
-    .maybeSingle();
+  const existing = await getOwnedMap(supabase, id);
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+  const admin = createAdminClient();
 
   if (existing.public_token) {
     if (existing.public_can_edit !== canEdit) {
-      const { error } = await supabase
+      const { error } = await admin
         .from("mindmaps")
         .update({ public_can_edit: canEdit })
         .eq("id", id);
@@ -35,7 +55,7 @@ export async function POST(req: Request, { params }: Params) {
   }
 
   const token = randomBytes(16).toString("hex");
-  const { error } = await supabase
+  const { error } = await admin
     .from("mindmaps")
     .update({ public_token: token, public_can_edit: canEdit })
     .eq("id", id);
@@ -51,13 +71,19 @@ export async function PATCH(req: Request, { params }: Params) {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await assertCanShare(supabase, user.id))) {
+    return NextResponse.json({ error: "PLAN_LIMIT", message: "共有機能はProプラン限定です。" }, { status: 403 });
+  }
 
   const body = await req.json().catch(() => null);
   if (!body || typeof body.canEdit !== "boolean") {
     return NextResponse.json({ error: "Invalid body" }, { status: 400 });
   }
 
-  const { error } = await supabase
+  const existing = await getOwnedMap(supabase, id);
+  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+  const { error } = await createAdminClient()
     .from("mindmaps")
     .update({ public_can_edit: body.canEdit })
     .eq("id", id);
@@ -66,6 +92,7 @@ export async function PATCH(req: Request, { params }: Params) {
 }
 
 // DELETE: 公開を解除（トークン削除＋編集権限も無効化）
+// 注: 解除はプラン制限の対象外（Pro→Free 降格後も既存の公開を取り消せるように）。
 export async function DELETE(_req: Request, { params }: Params) {
   const { id } = await params;
   const supabase = await createClient();
@@ -74,7 +101,10 @@ export async function DELETE(_req: Request, { params }: Params) {
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { error } = await supabase
+  const existing = await getOwnedMap(supabase, id);
+  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+  const { error } = await createAdminClient()
     .from("mindmaps")
     .update({ public_token: null, public_can_edit: false })
     .eq("id", id);

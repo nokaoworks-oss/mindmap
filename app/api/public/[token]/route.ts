@@ -3,7 +3,8 @@ import { createAdminClient } from "@/lib/supabase/server";
 
 type Params = { params: Promise<{ token: string }> };
 
-// 未認証アクセス可。RLS の "anyone can read shared maps" ポリシーに依拠。
+// 未認証アクセス可。漏洩を招く RLS の公開 SELECT ポリシーは 0004 で撤去済み。
+// 公開閲覧は下記のとおり service_role + token 完全一致でのみ行う。
 export async function GET(_req: Request, { params }: Params) {
   const { token } = await params;
   if (!token || token.length < 16) return NextResponse.json({ error: "Invalid token" }, { status: 400 });

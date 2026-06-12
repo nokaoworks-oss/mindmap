@@ -15,7 +15,9 @@
 
 1. https://supabase.com にサインアップ
 2. 新規プロジェクト作成（リージョン: `Northeast Asia (Tokyo)` 推奨）
-3. SQL Editor で `supabase/migrations/` 配下の各 `.sql` を**作成日時の昇順**で実行
+3. SQL Editor で `supabase/migrations/` 配下の各 `.sql` を**番号の昇順で全て**実行
+   - **`0005_lock_profiles_plan.sql` は必須**（未実行だとユーザーが自分の `plan` を直接 `pro` に書き換えて課金回避できる）
+   - **`0006_lock_plan_gates.sql` は必須**（未実行だと PostgREST 直叩きでマップ数上限・共有/履歴の Pro 限定を回避できる。**未実行のままだとマップ作成・共有・履歴 API が権限エラーになる**ため、コードとセットで適用すること）
 4. Project Settings → API から以下を控える
    - `Project URL` → `NEXT_PUBLIC_SUPABASE_URL`
    - `anon public` → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
@@ -38,8 +40,9 @@ Authentication → Email Templates → 各テンプレート（Confirm signup, R
 2. **テストモード**で進める
 3. 商品作成: Products → Add Product
    - 名前: `Pro プラン`
-   - 価格: 月額 ¥980（または任意）/ 課金周期: 月次
-   - 作成後、Price ID を控える → `STRIPE_PRICE_PRO_MONTHLY`
+   - 価格1: 月額 ¥500 / 課金周期: 月次 → Price ID を控える → `STRIPE_PRICE_PRO_MONTHLY`
+   - 価格2（任意・年額プラン用）: 年額 ¥5,000 / 課金周期: 年次 → Price ID を控える → `STRIPE_PRICE_PRO_ANNUAL`
+   - `STRIPE_PRICE_PRO_ANNUAL` 未設定でも動作する（料金ページの年額ボタンは月額にフォールバック）
 4. Developers → API keys から以下を控える
    - Publishable key → `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`
    - Secret key → `STRIPE_SECRET_KEY`
@@ -67,6 +70,7 @@ STRIPE_SECRET_KEY=sk_test_...
 NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...
 STRIPE_WEBHOOK_SECRET=whsec_...
 STRIPE_PRICE_PRO_MONTHLY=price_...
+STRIPE_PRICE_PRO_ANNUAL=price_...   # 任意（年額プラン）
 NEXT_PUBLIC_APP_URL=https://<your-vercel-domain>
 ```
 

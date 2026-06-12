@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createAdminClient } from "@/lib/supabase/server";
+import { planFor, canUseHistory } from "@/lib/plans";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -37,8 +38,19 @@ export async function POST(req: Request, { params }: Params) {
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  // バージョン履歴は Pro プラン限定。スナップショット作成をサーバー側で弾く。
+  const { data: profile } = await supabase.from("profiles").select("plan").eq("id", user.id).maybeSingle();
+  if (!canUseHistory(planFor(profile?.plan))) {
+    return NextResponse.json({ error: "PLAN_LIMIT", message: "履歴機能はProプラン限定です。" }, { status: 403 });
+  }
+
   const body = await req.json().catch(() => null);
   if (!body || !body.doc) return NextResponse.json({ error: "Invalid body" }, { status: 400 });
+
+  // INSERT は revoke 済み（migration 0006）のため service_role で行う。
+  // その前に所有権を user クライアント（RLS）の select で必ず確認する。
+  const { data: owned } = await supabase.from("mindmaps").select("id").eq("id", id).maybeSingle();
+  if (!owned) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const { data: latest } = await supabase
     .from("mindmap_versions")
@@ -52,7 +64,7 @@ export async function POST(req: Request, { params }: Params) {
     return NextResponse.json({ id: latest.id, throttled: true });
   }
 
-  const { data, error } = await supabase
+  const { data, error } = await createAdminClient()
     .from("mindmap_versions")
     .insert({ map_id: id, title: body.title ?? null, doc: body.doc })
     .select("id, created_at")

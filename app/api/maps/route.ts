@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { planFor, canCreateMap } from "@/lib/plans";
+import { createClient, createAdminClient } from "@/lib/supabase/server";
+import { planFor, canCreateMap, canImport } from "@/lib/plans";
 
 // GET: list current user's maps
 export async function GET() {
@@ -44,7 +44,19 @@ export async function POST(req: Request) {
   }
 
   const body = await req.json().catch(() => ({}));
-  const { data, error } = await supabase
+
+  // doc を伴う作成＝インポート。インポートは Pro プラン限定なのでサーバー側で弾く。
+  if (body.doc && !canImport(plan)) {
+    return NextResponse.json(
+      { error: "PLAN_LIMIT", message: "インポート機能はProプラン限定です。" },
+      { status: 403 }
+    );
+  }
+
+  // INSERT 権限は authenticated から revoke 済み（migration 0006、上限の直叩き回避防止）。
+  // プランチェックを通過したここでのみ service_role で作成する。owner_id は必ず本人。
+  const admin = createAdminClient();
+  const { data, error } = await admin
     .from("mindmaps")
     .insert({
       owner_id: user.id,

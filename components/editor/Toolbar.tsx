@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { useMapStore } from "@/lib/store/mapStore";
+import { useUserPlan } from "@/lib/hooks/useUserPlan";
+import { canExport, canImport, canShare, canUseHistory } from "@/lib/plans";
 import { exportJSON, exportPNG, exportPDF, exportMarkdown, importMapFile } from "@/lib/editor/export";
 import { THEMES, getTheme } from "@/lib/editor/themes";
 import { effectiveLayoutType } from "@/lib/editor/layout";
@@ -81,6 +83,13 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
   const [shareOpen, setShareOpen] = useState(false);
   const [versionOpen, setVersionOpen] = useState(false);
   const cloudMapId = useMapStore((s) => s.cloudMapId);
+
+  // プラン制限（Free は インポート・エクスポート・共有・履歴 が不可）。
+  const me = useUserPlan();
+  const exportAllowed = canExport(me.plan, "png") || canExport(me.plan, "pdf") || canExport(me.plan, "json");
+  const importAllowed = canImport(me.plan);
+  const shareAllowed = canShare(me.plan);
+  const historyAllowed = canUseHistory(me.plan);
 
   const getDoc = () => useMapStore.getState().doc;
   const getTitle = () => useMapStore.getState().title;
@@ -236,7 +245,12 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
       </label>
 
       <div className="relative ml-auto">
-        <ToolButton label="出力" onClick={() => setMenuOpen((o) => !o)} disabled={exporting} title="エクスポート">
+        <ToolButton
+          label="出力"
+          onClick={() => setMenuOpen((o) => !o)}
+          disabled={exporting || !exportAllowed}
+          title={exportAllowed ? "エクスポート" : "エクスポートはProプラン限定です"}
+        >
           <svg {...I}>
             <path d="M12 3v12M8 11l4 4 4-4" />
             <path d="M5 19h14" />
@@ -280,7 +294,12 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
           </div>
         )}
       </div>
-      <ToolButton label="読込" onClick={() => fileRef.current?.click()} title="インポート">
+      <ToolButton
+        label="読込"
+        onClick={() => fileRef.current?.click()}
+        disabled={!importAllowed}
+        title={importAllowed ? "インポート" : "インポートはProプラン限定です"}
+      >
         <svg {...I}>
           <path d="M12 15V3M8 7l4-4 4 4" />
           <path d="M5 19h14" />
@@ -292,7 +311,8 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
         <>
           <ToolButton
             label="共有"
-            title="公開リンクを発行・取消"
+            title={shareAllowed ? "公開リンクを発行・取消" : "共有はProプラン限定です"}
+            disabled={!shareAllowed}
             onClick={() => setShareOpen(true)}
           >
             <svg {...I}>
@@ -304,7 +324,8 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
           </ToolButton>
           <ToolButton
             label="履歴"
-            title="バージョン履歴を見る"
+            title={historyAllowed ? "バージョン履歴を見る" : "履歴はProプラン限定です"}
+            disabled={!historyAllowed}
             onClick={() => setVersionOpen(true)}
           >
             <svg {...I}>
