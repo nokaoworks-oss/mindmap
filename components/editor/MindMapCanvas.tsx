@@ -7,7 +7,7 @@ import { getTheme } from "@/lib/editor/themes";
 import type { MindNode, NodeStyle, TextRun } from "@/lib/editor/types";
 import { docRoots } from "@/lib/editor/types";
 import { getRuns } from "@/lib/editor/runs";
-import type { RemoteFocus, RemoteCursor } from "./EditorShell";
+import type { RemoteFocus } from "./EditorShell";
 import RichEditor from "./RichEditor";
 
 interface Viewport {
@@ -207,12 +207,8 @@ function Scrollbars({
 
 export default function MindMapCanvas({
   remoteFoci = [],
-  remoteCursors = [],
-  onCursorMove,
 }: {
   remoteFoci?: RemoteFocus[];
-  remoteCursors?: RemoteCursor[];
-  onCursorMove?: (pt: { x: number; y: number } | null) => void;
 }) {
   const doc = useMapStore((s) => s.doc);
   const selectedIds = useMapStore((s) => s.selectedIds);
@@ -307,8 +303,6 @@ export default function MindMapCanvas({
   const calloutDrag = useRef<{ id: string; kind: CalloutDragKind; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; otipX: number; otipY: number; active: boolean } | null>(null);
   // inline editing of a summary / relation / callout label
   const [labelEdit, setLabelEdit] = useState<{ kind: "summary" | "relation"; id: string; x: number; y: number; value: string } | null>(null);
-  // throttle for broadcasting our live cursor position (~50ms)
-  const lastCursorSent = useRef(0);
 
   // mirrored refs so the mount-only global listeners read fresh values
   const marqueeRectRef = useRef(marqueeRect);
@@ -852,15 +846,6 @@ export default function MindMapCanvas({
     <div
       ref={containerRef}
       className="relative h-full w-full cursor-default overflow-hidden select-none"
-      onPointerMove={(e) => {
-        if (!onCursorMove) return;
-        const now = Date.now();
-        if (now - lastCursorSent.current < 100) return; // throttle (~10/秒: Realtime 消費を抑制)
-        lastCursorSent.current = now;
-        const { x, y } = screenToContent(e.clientX, e.clientY);
-        onCursorMove({ x, y });
-      }}
-      onPointerLeave={() => onCursorMove?.(null)}
     >
       <svg className="h-full w-full" id="mindmap-svg" style={{ overflow: "visible" }} onPointerDown={onBgPointerDown}>
         <defs>
@@ -1176,17 +1161,33 @@ export default function MindMapCanvas({
             </g>
           ))}
 
-          {/* remote collaborators' live focus: colored ring + name pill on the node each is editing */}
+          {/* remote collaborators' live focus: colored ring + name pill on the object each is
+              editing (node / callout / boundary / relation / summary). Geometry is resolved from
+              the already-computed layout, so this adds no extra layout cost. */}
           {remoteFoci.map((f) => {
-            const n = nodes.find((nn) => nn.id === f.nodeId);
-            if (!n) return null;
-            const x = n.x - n.width / 2;
-            const y = n.y - n.height / 2;
+            let box: { x: number; y: number; w: number; h: number } | null = null;
+            if (f.kind === "node") {
+              const n = nodes.find((nn) => nn.id === f.objectId);
+              if (n) box = { x: n.x - n.width / 2, y: n.y - n.height / 2, w: n.width, h: n.height };
+            } else if (f.kind === "callout") {
+              const c = (doc.callouts ?? []).find((cc) => cc.id === f.objectId);
+              if (c) box = { x: c.x, y: c.y, w: c.w, h: c.h };
+            } else if (f.kind === "boundary") {
+              const b = boundaryRects.find((bb) => bb.id === f.objectId);
+              if (b) box = { x: b.x, y: b.y, w: b.width, h: b.height };
+            } else if (f.kind === "summary") {
+              const s = summaryBraces.find((ss) => ss.id === f.objectId);
+              if (s) box = { x: s.bbox.x, y: s.bbox.y, w: s.bbox.w, h: s.bbox.h };
+            } else if (f.kind === "relation") {
+              const r = relationPaths.find((rr) => rr.id === f.objectId);
+              if (r) box = { x: r.labelX - 30, y: r.labelY - 14, w: 60, h: 28 };
+            }
+            if (!box) return null;
             const pillW = f.name.length * 9 + 14;
             return (
               <g key={f.id} style={{ pointerEvents: "none" }}>
-                <rect x={x - 3} y={y - 3} width={n.width + 6} height={n.height + 6} rx={10} fill="none" stroke={f.color} strokeWidth={2} />
-                <g transform={`translate(${n.x},${y - 16})`}>
+                <rect x={box.x - 3} y={box.y - 3} width={box.w + 6} height={box.h + 6} rx={10} fill="none" stroke={f.color} strokeWidth={2} />
+                <g transform={`translate(${box.x + box.w / 2},${box.y - 16})`}>
                   <rect x={-pillW / 2} y={-10} width={pillW} height={18} rx={9} fill={f.color} />
                   <text x={0} y={0} textAnchor="middle" dominantBaseline="central" fontSize={11} fontWeight={600} fill="#ffffff" fontFamily={fontFamily}>
                     {f.name}
@@ -1365,7 +1366,6 @@ export default function MindMapCanvas({
                 {(() => {
                   const pad = 10;
                   const cxC = c.x + c.w / 2;
-                  const innerW = Math.max(4, c.w - pad * 2);
                   const innerTop = c.y + pad, innerBottom = c.y + c.h - pad;
                   const hasText = !!(c.text || c.icon);
                   const els: React.ReactNode[] = [];
@@ -1562,25 +1562,6 @@ export default function MindMapCanvas({
           }}
         />
       ) : null}
-
-      {/* remote collaborators' live mouse cursors (content coords → screen via viewport) */}
-      {remoteCursors.map((c) => (
-        <div
-          key={c.id}
-          className="pointer-events-none absolute z-20"
-          style={{ left: vp.tx + c.x * vp.scale, top: vp.ty + c.y * vp.scale }}
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill={c.color} style={{ filter: "drop-shadow(0 1px 1px rgba(0,0,0,0.3))" }}>
-            <path d="M5 3l15 8-6.5 1.5L11 19 5 3z" />
-          </svg>
-          <span
-            className="absolute left-4 top-3 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold text-white"
-            style={{ background: c.color }}
-          >
-            {c.name}
-          </span>
-        </div>
-      ))}
 
       {/* gray scrollbars (track + draggable thumb) — bottom horizontal, right vertical */}
       <Scrollbars bounds={bounds} vp={vp} setVp={setVp} viewSize={viewSize} />

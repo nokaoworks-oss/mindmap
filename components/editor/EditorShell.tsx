@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Toolbar from "./Toolbar";
 import MindMapCanvas from "./MindMapCanvas";
 import StylePanel from "./StylePanel";
@@ -13,11 +13,20 @@ import type { RealtimeChannel } from "@supabase/supabase-js";
 
 const STORAGE_KEY = "mindmap:autosave";
 
-// Save / Realtime tuning. Tuned so a typical editing session sends ~ < 1 request/sec.
+// Save / Realtime tuning. Supabase Realtime / Cloudflare の無料枠を守るための抑制値。
 const LOCAL_DEBOUNCE_MS = 700;
-const CLOUD_DEBOUNCE_MS = 1500;
+const CLOUD_DEBOUNCE_MS = 5000; // DB 永続化（Cloudflare 経由）。5秒デバウンス
 const VERSION_SNAPSHOT_INTERVAL_MS = 20 * 60 * 1000;
 const LIVE_BROADCAST_DEBOUNCE_MS = 600; // co-editing live broadcast
+// アイドル時は Realtime 接続を切断して同時接続枠/メッセージを消費しない。
+// 操作（ポインタ/キー/編集）があれば即時に再接続する。
+const IDLE_DISCONNECT_MS = 10 * 60 * 1000; // 前面タブ: 10分無操作で切断
+const HIDDEN_DISCONNECT_MS = 2 * 60 * 1000; // 非表示タブ: 2分で切断
+const IDLE_CHECK_INTERVAL_MS = 30 * 1000;
+// 1マップの同時編集人数の上限（超過分はリアルタイム同期なしで編集継続）。今後調整可。
+const MAX_LIVE_EDITORS = 100;
+// 同一ブラウザで同時に開けるエディタタブ数の上限。
+const MAX_EDITOR_TABS = 3;
 
 interface Saved {
   title: string;
@@ -48,19 +57,16 @@ function focusName(id: string) {
   return "👤 " + id.replace(/-/g, "").slice(0, 4);
 }
 
-// Other editors' live focus (which node each is selecting/editing). Driven by presence.
+// 共同編集者がフォーカス中のオブジェクト種別。
+// マウスカーソル座標の常時送信(~20回/秒)は Realtime メッセージを大量消費するため廃止し、
+// 「どのオブジェクトを操作しているか」だけを presence（フォーカス変更時のみ送信）で共有する。
+export type FocusKind = "node" | "callout" | "boundary" | "relation" | "summary";
+
+// Other editors' live focus (which object each is selecting/editing). Driven by presence.
 export interface RemoteFocus {
   id: string;
-  nodeId: string;
-  color: string;
-  name: string;
-}
-
-// Other editors' live mouse cursor (content-space coords). Driven by broadcast.
-export interface RemoteCursor {
-  id: string;
-  x: number;
-  y: number;
+  objectId: string;
+  kind: FocusKind;
   color: string;
   name: string;
 }
@@ -76,12 +82,19 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
   const [mapId, setMapId] = useState<string | null>(publicEdit?.mapId ?? null);
   // count of remote editors detected via presence (excluding self)
   const [presence, setPresence] = useState(0);
-  // other editors' live focus (which node each is on), rendered on the canvas
+  // other editors' live focus (which object each is on), rendered on the canvas
   const [remoteFoci, setRemoteFoci] = useState<RemoteFocus[]>([]);
-  // other editors' live mouse cursors (content coords), rendered on the canvas
-  const [remoteCursors, setRemoteCursors] = useState<RemoteCursor[]>([]);
-  // the live channel, exposed so the canvas can broadcast our cursor position
   const channelRef = useRef<RealtimeChannel | null>(null);
+  // Realtime 接続の稼働状態。アイドルで false（切断）、操作で true（再接続）。
+  const [live, setLive] = useState(true);
+  const liveRef = useRef(true);
+  const lastActivityAt = useRef(0); // 初期化はアイドル検知 effect 内で行う
+  // 同時編集が MAX_LIVE_EDITORS を超えていた場合 true（このセッション中は同期なしで編集）
+  const [liveFull, setLiveFull] = useState(false);
+  // 同一ブラウザのエディタタブ数が MAX_EDITOR_TABS を超えた場合 true（編集ブロック）
+  const [tabBlocked, setTabBlocked] = useState(false);
+  // 現在の他編集者数。0 のときは broadcast / presence 再送信を止めて無駄な送信を抑える。
+  const othersCount = useRef(0);
   // collapsible style sidebar
   const [panelOpen, setPanelOpen] = useState(true);
   // 初期ドキュメントの読み込みが完了するまで canvas を描画しない（初期マップのちらつき防止）
@@ -216,7 +229,7 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
   //  - Supabase Realtime broadcast payload limit is ~256KB; a big map will fall back to the
   //    "saved → postgres_changes echo → reload banner" path automatically.
   useEffect(() => {
-    if (!mapId) return;
+    if (!mapId || !live || tabBlocked || liveFull) return;
     const supabase = createClient();
     const channel = supabase.channel(`map:${mapId}:live`, {
       config: { broadcast: { self: false }, presence: { key: senderId.current } },
@@ -224,15 +237,6 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
     channelRef.current = channel;
 
     channel
-      .on("broadcast", { event: "cursor" }, ({ payload }) => {
-        const p = payload as { senderId?: string; x?: number; y?: number; color?: string; name?: string; gone?: boolean };
-        if (!p || p.senderId === senderId.current) return;
-        setRemoteCursors((prev) => {
-          const rest = prev.filter((c) => c.id !== p.senderId);
-          if (p.gone || typeof p.x !== "number" || typeof p.y !== "number") return rest;
-          return [...rest, { id: p.senderId!, x: p.x, y: p.y, color: p.color ?? "#888", name: p.name ?? "編集者" }];
-        });
-      })
       .on("broadcast", { event: "doc" }, ({ payload }) => {
         const p = payload as LivePayload;
         if (!p || p.senderId === senderId.current) return;
@@ -250,21 +254,35 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
       .on("presence", { event: "sync" }, () => {
         const state = channel.presenceState() as Record<
           string,
-          Array<{ focusNodeId?: string | null; color?: string; name?: string }>
+          Array<{ focusId?: string | null; focusKind?: FocusKind; color?: string; name?: string }>
         >;
         const others = Object.entries(state).filter(([k]) => k !== senderId.current);
+        // 上限超過: このタブはリアルタイム同期から退出（編集自体は autosave 経由で継続可能）
+        if (others.length >= MAX_LIVE_EDITORS) {
+          setLiveFull(true);
+          return;
+        }
+        const wasAlone = othersCount.current === 0;
+        othersCount.current = others.length;
         setPresence(others.length);
+        // 孤立中はフォーカス再送信を止めているので、誰かが入室したら現状を一度送る
+        if (wasAlone && others.length > 0) {
+          channel.track(buildPresence()).catch(() => {});
+        }
         setRemoteFoci(
           others
             .map(([k, metas]) => {
               const m = metas[metas.length - 1] ?? {};
-              return { id: k, nodeId: m.focusNodeId ?? null, color: m.color ?? "#888", name: m.name ?? "編集者" };
+              return {
+                id: k,
+                objectId: m.focusId ?? null,
+                kind: (m.focusKind ?? "node") as FocusKind,
+                color: m.color ?? "#888",
+                name: m.name ?? "編集者",
+              };
             })
-            .filter((f): f is RemoteFocus => typeof f.nodeId === "string")
+            .filter((f): f is RemoteFocus => typeof f.objectId === "string")
         );
-        // drop cursors of peers who have left
-        const present = new Set(others.map(([k]) => k));
-        setRemoteCursors((prev) => prev.filter((c) => present.has(c.id)));
       })
       // postgres_changes still used as a *fallback* notification when broadcast was missed
       // (page just opened, payload too large, etc.). Shows nothing if broadcast already
@@ -283,31 +301,47 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
         }
       });
 
-    // current focus = the node we're editing, else the last-selected node
-    const focusNodeId = () => {
+    // current focus = the object being edited/selected (node / callout / boundary / relation / summary)
+    const focusTarget = (): { id: string; kind: FocusKind } | null => {
       const st = useMapStore.getState();
-      return st.editingId ?? st.selectedIds[st.selectedIds.length - 1] ?? null;
+      if (st.editingId) {
+        return { id: st.editingId, kind: st.calloutSelectedId === st.editingId ? "callout" : "node" };
+      }
+      const nodeId = st.selectedIds[st.selectedIds.length - 1];
+      if (nodeId) return { id: nodeId, kind: "node" };
+      if (st.calloutSelectedId) return { id: st.calloutSelectedId, kind: "callout" };
+      if (st.boundarySelectedId) return { id: st.boundarySelectedId, kind: "boundary" };
+      if (st.relationSelectedId) return { id: st.relationSelectedId, kind: "relation" };
+      if (st.summarySelectedId) return { id: st.summarySelectedId, kind: "summary" };
+      return null;
     };
-    const buildPresence = () => ({
-      at: Date.now(),
-      focusNodeId: focusNodeId(),
-      color: focusColor(senderId.current),
-      name: focusName(senderId.current),
-    });
+    const buildPresence = () => {
+      const f = focusTarget();
+      return {
+        at: Date.now(),
+        focusId: f?.id ?? null,
+        focusKind: f?.kind ?? "node",
+        color: focusColor(senderId.current),
+        name: focusName(senderId.current),
+      };
+    };
 
     // broadcast our own changes on every store update (debounced)
     let bt: ReturnType<typeof setTimeout> | null = null;
     let lastFocus: string | null | undefined;
     const unsub = useMapStore.subscribe((state) => {
-      // re-publish presence when our focus (selected/editing node) changes — cheap, immediate
-      const f = state.editingId ?? state.selectedIds[state.selectedIds.length - 1] ?? null;
+      // re-publish presence when our focus changes — but only when someone is watching
+      const ft = focusTarget();
+      const f = ft ? `${ft.kind}:${ft.id}` : null;
       if (f !== lastFocus) {
         lastFocus = f;
-        channel.track(buildPresence()).catch(() => {});
+        if (othersCount.current > 0) channel.track(buildPresence()).catch(() => {});
       }
       if (applyingRemote.current) return; // don't echo a remote-applied change back to peers
+      if (othersCount.current === 0) return; // 誰もいなければ broadcast しない（メッセージ節約）
       if (bt) clearTimeout(bt);
       bt = setTimeout(() => {
+        if (othersCount.current === 0) return;
         channel.send({
           type: "broadcast",
           event: "doc",
@@ -320,21 +354,68 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
       if (bt) clearTimeout(bt);
       unsub();
       channelRef.current = null;
+      othersCount.current = 0;
+      setPresence(0);
+      setRemoteFoci([]);
       supabase.removeChannel(channel);
+    };
+  }, [mapId, live, tabBlocked, liveFull]);
+
+  // アイドル検知: 一定時間操作がなければ Realtime を切断し、次の操作で再接続する。
+  // 非表示タブは短いしきい値で切断（開きっぱなしのタブが接続枠を占有し続けないように）。
+  useEffect(() => {
+    if (!mapId) return;
+    lastActivityAt.current = Date.now();
+    const touch = () => {
+      lastActivityAt.current = Date.now();
+      if (!liveRef.current) {
+        liveRef.current = true;
+        setLive(true);
+      }
+    };
+    window.addEventListener("pointerdown", touch);
+    window.addEventListener("pointermove", touch);
+    window.addEventListener("keydown", touch);
+    window.addEventListener("wheel", touch, { passive: true });
+    document.addEventListener("visibilitychange", touch);
+    const timer = setInterval(() => {
+      const limit = document.hidden ? HIDDEN_DISCONNECT_MS : IDLE_DISCONNECT_MS;
+      if (liveRef.current && Date.now() - lastActivityAt.current > limit) {
+        liveRef.current = false;
+        setLive(false);
+      }
+    }, IDLE_CHECK_INTERVAL_MS);
+    return () => {
+      window.removeEventListener("pointerdown", touch);
+      window.removeEventListener("pointermove", touch);
+      window.removeEventListener("keydown", touch);
+      window.removeEventListener("wheel", touch);
+      document.removeEventListener("visibilitychange", touch);
+      clearInterval(timer);
     };
   }, [mapId]);
 
-  // broadcast our mouse cursor (content coords) to peers; pass null to hide it (pointer left)
-  const sendCursor = useCallback((pt: { x: number; y: number } | null) => {
-    const ch = channelRef.current;
-    if (!ch) return;
-    ch.send({
-      type: "broadcast",
-      event: "cursor",
-      payload: pt
-        ? { senderId: senderId.current, x: pt.x, y: pt.y, color: focusColor(senderId.current), name: focusName(senderId.current) }
-        : { senderId: senderId.current, gone: true },
-    }).catch(() => {});
+  // 同一ブラウザのエディタタブ数制限（BroadcastChannel でタブ間に問い合わせ）。
+  // 同一アカウントの別デバイスまでは検知しない（コスト暴走の主因である多タブを抑止する目的）。
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const bc = new BroadcastChannel("mindmap:editor-tabs");
+    const peers = new Set<string>();
+    const myId = senderId.current || makeSenderId();
+    bc.onmessage = (e: MessageEvent<{ type: string; id: string }>) => {
+      const m = e.data;
+      if (!m || m.id === myId) return;
+      if (m.type === "hello") bc.postMessage({ type: "alive", id: myId });
+      if (m.type === "alive" || m.type === "hello") peers.add(m.id);
+    };
+    bc.postMessage({ type: "hello", id: myId });
+    const t = setTimeout(() => {
+      if (peers.size >= MAX_EDITOR_TABS) setTabBlocked(true);
+    }, 400);
+    return () => {
+      clearTimeout(t);
+      bc.close();
+    };
   }, []);
 
   const theme = getTheme(useMapStore((s) => s.doc).theme);
@@ -349,7 +430,7 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div className="min-w-0 flex-1 overflow-hidden">
           {ready ? (
-            <MindMapCanvas remoteFoci={remoteFoci} remoteCursors={remoteCursors} onCursorMove={sendCursor} />
+            <MindMapCanvas remoteFoci={remoteFoci} />
           ) : (
             <div className="flex h-full w-full items-center justify-center text-gray-400">
               <div className="flex flex-col items-center gap-3">
@@ -375,6 +456,32 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
           {panelOpen && <StylePanel />}
         </div>
       </div>
+
+      {/* 同時編集の上限超過: リアルタイム同期なしで編集継続中であることを通知 */}
+      {liveFull && (
+        <div className="pointer-events-none fixed bottom-3 left-1/2 z-50 -translate-x-1/2 rounded-full bg-amber-50 px-4 py-1.5 text-xs font-medium text-amber-700 shadow ring-1 ring-amber-200">
+          同時編集が満員（{MAX_LIVE_EDITORS}人）のため、リアルタイム同期なしで編集しています。保存は通常どおり行われます。
+        </div>
+      )}
+
+      {/* 同一ブラウザのタブ数上限: 編集をブロック */}
+      {tabBlocked && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
+          <div className="w-[420px] rounded-xl bg-white p-6 text-center shadow-xl">
+            <h2 className="mb-2 text-lg font-bold">タブを開きすぎています</h2>
+            <p className="mb-4 text-sm text-gray-600">
+              エディタを同時に開けるのは {MAX_EDITOR_TABS} タブまでです。<br />
+              他のタブを閉じてから、このページを再読み込みしてください。
+            </p>
+            <button
+              onClick={() => window.location.reload()}
+              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+            >
+              再読み込み
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

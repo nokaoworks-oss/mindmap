@@ -1,0 +1,14 @@
+// Cloudflare Workers デプロイ設定。
+// シークレット（SUPABASE_SERVICE_ROLE_KEY / STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET）は
+// ここに書かず `wrangler secret put <NAME>` で登録すること。
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mindmap",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2025-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  }
+}

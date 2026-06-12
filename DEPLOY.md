@@ -1,15 +1,16 @@
 # 本番デプロイ手順
 
-無償枠（Vercel + Supabase）で公開できるよう、最小コストでの手順をまとめます。
+無償枠で公開できるよう、最小コストでの手順をまとめます。
+ホスティングは **Cloudflare Workers（推奨・無料枠で商用可）** と **Vercel** の両対応です。
 
 ## 構成
 
 | 層 | サービス | 無料枠 |
 |---|---|---|
-| ホスティング | **Vercel**（Next.js 対応） | Hobby: 月100GB帯域 |
+| ホスティング | **Cloudflare Workers**（OpenNext）または **Vercel** | CF: 10万req/日・静的配信無制限・商用可 / Vercel Hobby: 月100GB帯域（非商用） |
 | DB / 認証 | **Supabase**（PostgreSQL + Auth） | Free: 500MB DB, 50,000 MAU |
 | 決済 | **Stripe**（テストモードは無料、本番は売上に対する手数料のみ） | テスト無料 |
-| ドメイン | Vercel デフォルトの `*.vercel.app` または独自ドメイン | `vercel.app` 無料 |
+| ドメイン | `*.workers.dev` / `*.vercel.app` または独自ドメイン | 無料 |
 
 ## 1. Supabase プロジェクト作成
 
@@ -23,12 +24,27 @@
    - `anon public` → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
    - `service_role secret` → `SUPABASE_SERVICE_ROLE_KEY`（クライアントに絶対露出させない）
 
-### Google OAuth 設定（任意）
+### SSO（ソーシャルログイン）設定（任意）
 
-1. Google Cloud Console で OAuth 2.0 クライアント ID を作成
-   - 承認済みリダイレクト URI: `https://<your-supabase-project>.supabase.co/auth/v1/callback`
-2. Supabase ダッシュボード → Authentication → Providers → Google を Enable
-3. Client ID / Client Secret を貼り付け
+ログイン画面は Google / GitHub / Microsoft の3つに対応。使うものだけ有効化すればよい
+（無効のプロバイダはボタンを押すとエラーメッセージが表示される）。
+いずれもコールバック URL は共通: `https://<your-supabase-project>.supabase.co/auth/v1/callback`
+
+**Google**
+1. Google Cloud Console で OAuth 2.0 クライアント ID を作成（承認済みリダイレクト URI に上記コールバック）
+2. Supabase → Authentication → Providers → Google を Enable し Client ID / Secret を貼り付け
+
+**GitHub**
+1. GitHub → Settings → Developer settings → OAuth Apps → New OAuth App
+   （Authorization callback URL に上記コールバック）
+2. Supabase → Providers → GitHub を Enable し Client ID / Secret を貼り付け
+
+**Microsoft（Azure）**
+1. Azure Portal → Microsoft Entra ID → App registrations → New registration
+   - サポートされるアカウントの種類: 「個人 Microsoft アカウントを含む」を選択
+   - リダイレクト URI（Web）に上記コールバック
+2. Certificates & secrets で Client secret を作成
+3. Supabase → Providers → Azure を Enable し Application (client) ID / Secret を貼り付け
 
 ### メールテンプレート日本語化（任意）
 
@@ -55,7 +71,42 @@ Authentication → Email Templates → 各テンプレート（Confirm signup, R
 3. Listen to: `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `checkout.session.completed`
 4. Signing secret を控える → `STRIPE_WEBHOOK_SECRET`
 
-## 3. Vercel にデプロイ
+## 3-A. Cloudflare Workers にデプロイ（推奨）
+
+OpenNext アダプタ（`@opennextjs/cloudflare`・導入済み）で Workers にデプロイします。
+設定ファイル: `wrangler.jsonc` / `open-next.config.ts`（リポジトリに同梱）。
+
+> ⚠️ **ビルドは Linux 環境で行うこと**。アダプタに Windows パスのバグがあり、
+> Windows ローカルでビルドした Worker はチャンク解決に失敗して 500 になる（検証済み）。
+> 下記の Workers Builds（Cloudflare の CI）を使えば自動的に Linux でビルドされる。
+
+### 手順（Workers Builds = Git 連携、推奨）
+
+1. https://dash.cloudflare.com → Workers & Pages → Create → **Connect to Git** でこのリポジトリを選択
+2. ビルド設定:
+   - Build command: `npx opennextjs-cloudflare build`
+   - Deploy command: `npx wrangler deploy`
+3. **環境変数とシークレット**を登録（Settings → Variables and Secrets）:
+   - 平文変数: `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` / `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` / `STRIPE_PRICE_PRO_MONTHLY` / `STRIPE_PRICE_PRO_ANNUAL` / `NEXT_PUBLIC_APP_URL`
+   - **シークレット**（Secret type で登録）: `SUPABASE_SERVICE_ROLE_KEY` / `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET`
+4. main に push すると自動ビルド＆デプロイ → `https://mindmap.<account>.workers.dev` が払い出される
+5. 以降の URL 配線（Webhook / Supabase 認証 URL / `NEXT_PUBLIC_APP_URL`）は「4.」と同様に workers.dev ドメインで設定
+
+### ローカル検証（任意・Linux/WSL/Docker のみ）
+
+```bash
+npm run cf:build     # OpenNext ビルド
+npm run cf:preview   # workerd でローカル実行（.dev.vars に環境変数を置く）
+npm run cf:deploy    # 手動デプロイ（wrangler login 済みの場合）
+```
+
+### セキュリティ推奨（無料で有効化できる）
+
+- Cloudflare ダッシュボード → Security → WAF: マネージドルール有効化
+- Security → Rate limiting rules: `/api/*` と `/login` に対し IP あたりのレート制限を設定
+  （アプリ側にレート制限がない弱点をエッジで補完できる）
+
+## 3-B. Vercel にデプロイ（代替）
 
 1. https://vercel.com にサインアップし GitHub と連携
 2. New Project → このリポジトリをインポート

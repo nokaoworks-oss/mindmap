@@ -15,8 +15,6 @@ export function isStripeConfigured() {
   return Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_PRICE_PRO_MONTHLY);
 }
 
-export const PRO_PRICE_ID = () => process.env.STRIPE_PRICE_PRO_MONTHLY!;
-
 // 月額/年額の Price ID を解決する。年額(STRIPE_PRICE_PRO_ANNUAL)が未設定なら月額にフォールバックする。
 export function priceIdForInterval(interval: "month" | "year"): string {
   if (interval === "year" && process.env.STRIPE_PRICE_PRO_ANNUAL) {

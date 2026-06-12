@@ -16,7 +16,8 @@ export async function POST(req: Request) {
 
   let event: Stripe.Event;
   try {
-    event = stripe.webhooks.constructEvent(body, sig, secret);
+    // constructEventAsync は Node / Cloudflare Workers の両ランタイムで動く（同期版は Workers 不可）
+    event = await stripe.webhooks.constructEventAsync(body, sig, secret);
   } catch (err) {
     return NextResponse.json(
       { error: `Invalid signature: ${err instanceof Error ? err.message : "unknown"}` },

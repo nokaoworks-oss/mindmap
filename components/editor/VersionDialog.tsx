@@ -90,7 +90,7 @@ export default function VersionDialog({ mapId, open, onClose, onRestored }: Prop
             {loading ? (
               <p className="p-4 text-sm text-gray-500">読み込み中…</p>
             ) : versions.length === 0 ? (
-              <p className="p-4 text-sm text-gray-500">履歴がまだありません。マップを編集すると自動でスナップショットが作成されます（5分間隔）。</p>
+              <p className="p-4 text-sm text-gray-500">履歴がまだありません。マップを編集すると自動でスナップショットが作成されます（20分間隔）。</p>
             ) : (
               <ul className="divide-y divide-gray-100">
                 {versions.map((v) => (

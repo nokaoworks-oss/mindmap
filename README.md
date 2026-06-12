@@ -1,36 +1,40 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Mindmap
 
-## Getting Started
+ブラウザで動くマインドマップ SaaS。リアルタイム共同編集・公開リンク共有・バージョン履歴・
+PNG / PDF / JSON / Markdown 入出力に対応。
 
-First, run the development server:
+## 主な機能
+
+- マインドマップ編集（リッチテキスト、テーマ、複数レイアウト、枠線・要約・関連線・吹き出し）
+- クラウド保存・ダッシュボード（検索 / タグ / 並び替え / サムネイル）
+- リアルタイム共同編集（編集中オブジェクトのフォーカス共有・Last-Write-Wins）
+- 公開リンク共有（閲覧のみ / 編集許可の切替）
+- バージョン履歴（20分間隔スナップショット・プレビュー・復元）
+- サブスクリプション課金（Free / Pro。月額・年額）
+
+## 技術スタック
+
+| 層 | 技術 |
+|---|---|
+| フロント / API | Next.js (App Router) + TypeScript + Tailwind CSS + Zustand |
+| ホスティング | Cloudflare Workers（OpenNext）。Vercel でも動作 |
+| DB / 認証 | Supabase（PostgreSQL + RLS / Auth: メール・Google・GitHub・Microsoft / Realtime） |
+| 決済 | Stripe（Checkout / Billing Portal / Webhook） |
+
+## 開発
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.local.example .env.local   # 環境変数を設定（DEPLOY.md 参照）
+npm run dev                        # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- `npm run build` — 本番ビルド
+- `npm run lint` — ESLint
+- `npm run cf:build` / `cf:preview` / `cf:deploy` — Cloudflare Workers 向け（Linux 環境で実行）
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## ドキュメント
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- [DEPLOY.md](./DEPLOY.md) — 本番デプロイ手順（Supabase / Stripe / Cloudflare or Vercel）
+- [MARKDOWN_FORMAT.md](./MARKDOWN_FORMAT.md) — Markdown インポート / エクスポート仕様
+- `supabase/migrations/` — DB スキーマ（番号順に全て適用すること）
