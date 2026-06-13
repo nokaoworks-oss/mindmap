@@ -1,13 +1,13 @@
 import { createServerClient } from "@supabase/ssr";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
-import { supabaseUrl } from "./env";
+import { supabaseUrl, supabaseAnonKey, supabaseServiceKey } from "./env";
 
 export async function createClient() {
   const cookieStore = await cookies();
   return createServerClient(
     supabaseUrl(),
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    supabaseAnonKey(),
     {
       cookies: {
         getAll() {
@@ -31,12 +31,12 @@ export async function createClient() {
 export function createAdminClient() {
   return createSupabaseClient(
     supabaseUrl(),
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    supabaseServiceKey(),
     { auth: { persistSession: false } }
   );
 }
 
 export function isSupabaseConfigured() {
   const url = supabaseUrl();
-  return Boolean(url && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY && !url.includes("YOUR_PROJECT"));
+  return Boolean(url && supabaseAnonKey() && !url.includes("YOUR_PROJECT"));
 }

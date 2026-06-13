@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
-import { supabaseUrl } from "@/lib/supabase/env";
+import { supabaseUrl, supabaseAnonKey } from "@/lib/supabase/env";
 
 const PROTECTED = ["/dashboard"];
 
@@ -11,7 +11,7 @@ export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });
 
   const url = supabaseUrl();
-  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const anon = supabaseAnonKey();
   // If Supabase isn't configured yet, skip auth handling so the app still runs locally.
   if (!url || !anon || url.includes("YOUR_PROJECT")) return response;
 

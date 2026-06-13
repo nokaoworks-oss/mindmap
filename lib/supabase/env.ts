@@ -4,3 +4,12 @@
 export function supabaseUrl(): string {
   return (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").trim().replace(/\/+$/, "");
 }
+
+// API キーも同様に前後の空白・改行を除去する（貼り付け時の改行混入で
+// apikey ヘッダが壊れ "Invalid API key" になるのを防ぐ）。
+export function supabaseAnonKey(): string {
+  return (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "").trim();
+}
+export function supabaseServiceKey(): string {
+  return (process.env.SUPABASE_SERVICE_ROLE_KEY ?? "").trim();
+}
