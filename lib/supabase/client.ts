@@ -1,10 +1,11 @@
 import { createBrowserClient } from "@supabase/ssr";
+import { supabaseUrl } from "./env";
 
 export function createClient() {
   return createBrowserClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    supabaseUrl(),
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    // 既定の eventsPerSecond=10 ではライブカーソル(~20/秒)が破棄されるため引き上げる。
-    { realtime: { params: { eventsPerSecond: 40 } } }
+    // doc 同期(~1.6/秒)と presence のみ使用。既定の eventsPerSecond=10 で十分。
+    { realtime: { params: { eventsPerSecond: 10 } } }
   );
 }
