@@ -28,6 +28,16 @@ export default function LoginPage() {
     /* eslint-enable react-hooks/set-state-in-effect */
   }, []);
 
+  // OAuth へ遷移後にブラウザの「戻る」で bfcache から復元されると loading=true のまま
+  // 固まるため、ページ復元時に loading を解除する。
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setLoading(false);
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
