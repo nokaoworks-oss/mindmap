@@ -113,20 +113,8 @@ export default function LoginPage() {
           </svg>
           GitHub でログイン
         </button>
-        <button
-          type="button"
-          onClick={() => signInWithProvider("azure", "Microsoft")}
-          disabled={loading}
-          className="flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-        >
-          <svg width="18" height="18" viewBox="0 0 21 21" aria-hidden="true">
-            <rect x="1" y="1" width="9" height="9" fill="#F25022" />
-            <rect x="11" y="1" width="9" height="9" fill="#7FBA00" />
-            <rect x="1" y="11" width="9" height="9" fill="#00A4EF" />
-            <rect x="11" y="11" width="9" height="9" fill="#FFB900" />
-          </svg>
-          Microsoft でログイン
-        </button>
+        {/* Microsoft(Azure) ログインは一旦非表示。再開時はこのブロックを戻す
+            （signInWithProvider は "azure" に対応済み）。 */}
       </div>
 
       <div className="mb-4 flex items-center gap-3 text-xs text-gray-400">
