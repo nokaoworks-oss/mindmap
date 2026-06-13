@@ -1,24 +1,32 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
-function LoginForm() {
+export default function LoginPage() {
   const router = useRouter();
-  const params = useSearchParams();
-  const next = params.get("next") || "/dashboard";
-  const infoParam = params.get("info");
+  // クエリは window から読む。useSearchParams を使うと静的プリレンダリングで
+  // BAILOUT_TO_CLIENT_SIDE_RENDERING になり、OpenNext(Cloudflare) 上で空白になるため。
+  const [next, setNext] = useState("/dashboard");
 
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [info, setInfo] = useState<string | null>(
-    infoParam === "password_updated" ? "パスワードを更新しました。新しいパスワードでログインしてください。" : null
-  );
+  const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    /* eslint-disable react-hooks/set-state-in-effect -- one-time init from URL */
+    const params = new URLSearchParams(window.location.search);
+    setNext(params.get("next") || "/dashboard");
+    if (params.get("info") === "password_updated") {
+      setInfo("パスワードを更新しました。新しいパスワードでログインしてください。");
+    }
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -162,13 +170,5 @@ function LoginForm() {
         {mode === "signin" ? "アカウントをお持ちでない方はこちら" : "すでにアカウントをお持ちの方はこちら"}
       </button>
     </div>
-  );
-}
-
-export default function LoginPage() {
-  return (
-    <Suspense fallback={null}>
-      <LoginForm />
-    </Suspense>
   );
 }
