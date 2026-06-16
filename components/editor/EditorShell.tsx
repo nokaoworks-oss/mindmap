@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Toolbar from "./Toolbar";
 import MindMapCanvas from "./MindMapCanvas";
 import StylePanel from "./StylePanel";
@@ -97,6 +97,9 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
   const othersCount = useRef(0);
   // collapsible style sidebar
   const [panelOpen, setPanelOpen] = useState(true);
+  // Ctrl+S での明示保存後に一瞬表示する「保存しました」トースト
+  const [savedFlash, setSavedFlash] = useState(false);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // 初期ドキュメントの読み込みが完了するまで canvas を描画しない（初期マップのちらつき防止）
   const [ready, setReady] = useState(false);
   // ms timestamp of our last PUT; treat any postgres_changes within ~3s of that as our own echo.
@@ -157,6 +160,53 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
     markReady();
   }, []);
 
+  // 現在のドキュメントを保存先（公開リンク / クラウド / localStorage）へ永続化する。
+  // 自動保存（デバウンス後）と Ctrl+S の明示保存の両方から呼ぶ共通処理。
+  // saving.current ガードを共有して二重書き込みを防ぐ。成否を返す。
+  const saveNow = useCallback(async (): Promise<boolean> => {
+    if (saving.current) return false;
+    saving.current = true;
+    const state = useMapStore.getState();
+    try {
+      if (publicEdit) {
+        let thumbnail_url = "";
+        try { thumbnail_url = generateThumbnailDataUri(state.doc as MindDoc); } catch {}
+        lastSelfWriteAt.current = Date.now();
+        await fetch(`/api/public/${publicEdit.token}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: state.title, doc: state.doc, thumbnail_url }),
+        });
+      } else if (mapId) {
+        let thumbnail_url = "";
+        try { thumbnail_url = generateThumbnailDataUri(state.doc as MindDoc); } catch {}
+        lastSelfWriteAt.current = Date.now();
+        await fetch(`/api/maps/${mapId}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: state.title, doc: state.doc, thumbnail_url }),
+        });
+        if (Date.now() - lastVersionSnapshotAt.current >= VERSION_SNAPSHOT_INTERVAL_MS) {
+          lastVersionSnapshotAt.current = Date.now();
+          fetch(`/api/maps/${mapId}/versions`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ title: state.title, doc: state.doc }),
+          }).catch(() => {});
+        }
+      } else {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ title: state.title, doc: state.doc }));
+      }
+      useMapStore.getState().markClean();
+      return true;
+    } catch {
+      /* network/storage error — stay dirty, retry on next change */
+      return false;
+    } finally {
+      saving.current = false;
+    }
+  }, [mapId, publicEdit]);
+
   // debounced autosave + version snapshot
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | null = null;
@@ -164,52 +214,36 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
     const unsub = useMapStore.subscribe((state) => {
       if (!state.dirty) return;
       if (t) clearTimeout(t);
-      t = setTimeout(async () => {
-        if (saving.current) return;
-        saving.current = true;
-        try {
-          if (publicEdit) {
-            let thumbnail_url = "";
-            try { thumbnail_url = generateThumbnailDataUri(state.doc as MindDoc); } catch {}
-            lastSelfWriteAt.current = Date.now();
-            await fetch(`/api/public/${publicEdit.token}`, {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ title: state.title, doc: state.doc, thumbnail_url }),
-            });
-          } else if (mapId) {
-            let thumbnail_url = "";
-            try { thumbnail_url = generateThumbnailDataUri(state.doc as MindDoc); } catch {}
-            lastSelfWriteAt.current = Date.now();
-            await fetch(`/api/maps/${mapId}`, {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ title: state.title, doc: state.doc, thumbnail_url }),
-            });
-            if (Date.now() - lastVersionSnapshotAt.current >= VERSION_SNAPSHOT_INTERVAL_MS) {
-              lastVersionSnapshotAt.current = Date.now();
-              fetch(`/api/maps/${mapId}/versions`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ title: state.title, doc: state.doc }),
-              }).catch(() => {});
-            }
-          } else {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify({ title: state.title, doc: state.doc }));
-          }
-          useMapStore.getState().markClean();
-        } catch {
-          /* network/storage error — stay dirty, retry on next change */
-        } finally {
-          saving.current = false;
-        }
-      }, debounce);
+      t = setTimeout(() => { void saveNow(); }, debounce);
     });
     return () => {
       if (t) clearTimeout(t);
       unsub();
     };
-  }, [mapId, publicEdit]);
+  }, [mapId, saveNow]);
+
+  // Ctrl+S / Cmd+S での明示保存。
+  // RichEditor が keydown を stopPropagation するため capture フェーズで拾う
+  // （テキスト編集中でも効く＋ブラウザの「ページを保存」ダイアログを抑止）。
+  // 変更がない場合はネットワーク書き込みをスキップし、トーストだけ出す（無料枠配慮）。
+  useEffect(() => {
+    const showSaved = () => {
+      setSavedFlash(true);
+      if (flashTimer.current) clearTimeout(flashTimer.current);
+      flashTimer.current = setTimeout(() => setSavedFlash(false), 1500);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "s") return;
+      e.preventDefault();
+      if (!useMapStore.getState().dirty) { showSaved(); return; }
+      void saveNow().then((ok) => { if (ok) showSaved(); });
+    };
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () => {
+      window.removeEventListener("keydown", onKey, { capture: true });
+      if (flashTimer.current) clearTimeout(flashTimer.current);
+    };
+  }, [saveNow]);
 
   // Live concurrent editing via Supabase Realtime BROADCAST.
   //
@@ -456,6 +490,13 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
           {panelOpen && <StylePanel />}
         </div>
       </div>
+
+      {/* Ctrl+S 明示保存のフィードバック */}
+      {savedFlash && (
+        <div className="pointer-events-none fixed bottom-3 left-1/2 z-50 -translate-x-1/2 rounded-full bg-gray-900/90 px-4 py-1.5 text-xs font-medium text-white shadow">
+          保存しました
+        </div>
+      )}
 
       {/* 同時編集の上限超過: リアルタイム同期なしで編集継続中であることを通知 */}
       {liveFull && (
