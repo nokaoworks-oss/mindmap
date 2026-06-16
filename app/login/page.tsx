@@ -47,7 +47,10 @@ export default function LoginPage() {
     const supabase = createClient();
     try {
       if (mode === "signup") {
-        const { error } = await supabase.auth.signUp({ email, password });
+        // 確認メールのリンクは /auth/callback に戻す（指定しないと Site URL のトップへ
+        // 戻され、code が交換されず未認証のままログイン画面に戻ってしまう）。
+        const emailRedirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
+        const { error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo } });
         if (error) throw error;
         setInfo("確認メールを送信しました。メール内のリンクから登録を完了してください。");
       } else {
