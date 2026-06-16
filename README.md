@@ -35,6 +35,9 @@ npm run dev                        # http://localhost:3000
 
 ## ドキュメント
 
+- [docs/USER_GUIDE.md](./docs/USER_GUIDE.md) — 📘 ユーザー向けガイド（使い方・図解）
+- [docs/TECH_SPEC.md](./docs/TECH_SPEC.md) — 📗 管理者向け技術仕様書（アーキテクチャ・データモデル・セキュリティ・API）
+- [ADMIN.md](./ADMIN.md) — 運用操作（無料 Pro 付与・アカウント事前作成・ユーザー削除）
 - [DEPLOY.md](./DEPLOY.md) — 本番デプロイ手順（Supabase / Stripe / Cloudflare or Vercel）
 - [MARKDOWN_FORMAT.md](./MARKDOWN_FORMAT.md) — Markdown インポート / エクスポート仕様
 - `supabase/migrations/` — DB スキーマ（番号順に全て適用すること）
