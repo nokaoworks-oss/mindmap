@@ -9,6 +9,20 @@
 **管理者（postgres 権限の SQL Editor / Table Editor）だけが付与・解除できる**。
 
 > 前提: 対象者に先にサインアップしてもらう（登録時に `profiles` 行が自動作成される）。
+> サインアップしてもらわず、こちらで事前に作成して渡すこともできる（下記「事前作成」参照）。
+
+### 事前にアカウントを作成して渡す（サインアップ不要）
+
+友人に登録作業をさせず、こちらでアカウントを用意して無料 Pro として渡す手順。
+
+1. Supabase → Authentication → Users → **Add user**
+2. メールアドレス＋ダミーパスワードを入力し、**Auto Confirm User を ON**
+   （メール確認済み状態で作成され、確認メールも送信されない）
+3. 作成と同時に `handle_new_user` トリガーが `profiles` 行を自動生成するので、下記「付与する」の SQL で `plan = 'pro'` にする
+4. 相手に「ログイン URL・メールアドレス・ダミーパスワード」を伝える
+
+- パスワード変更: 本人がログイン後に `/auth/update-password` を開けば、メールなしで新パスワードに変更できる（ダミーのままでも利用可）。
+- SQL で直接 `auth.users` に INSERT する方法はパスワードの bcrypt ハッシュ化等が必要で事故りやすいため、**ダッシュボードの Add user を推奨**。
 
 ### 付与する（メールで指定）
 
@@ -53,3 +67,20 @@ order by p.created_at desc;
 - これらの操作は SQL Editor / Table Editor（postgres 権限）で行うため、RLS / 列権限の制限を受けずに `plan` を変更できる（＝管理者専用操作）。
 - 手動 Pro は Stripe を通らないため課金は発生せず、解約・更新の概念もない。`free` に戻すまで Pro のまま。
 - クリック操作なら Table Editor → `profiles` で対象行の `plan` を編集してもよいが、メールが表示されないため上記 SQL の方が確実。
+
+## ユーザーの削除
+
+Supabase → Authentication → Users → 対象ユーザー → **Delete user** で削除する。
+スキーマの外部キー `on delete cascade` により、関連データ（`profiles` / `mindmaps` →
+`mindmap_versions`・`mindmap_comments` / `subscriptions`）も自動で全削除される。
+
+SQL で行う場合（同じくカスケード削除）:
+
+```sql
+delete from auth.users where email = 'friend@example.com';
+```
+
+### 注意
+- 手動 Pro（Stripe 契約なし）はこの操作だけで完結する。
+- Stripe 課金中のユーザーを削除する場合は、`auth.users` の削除では Stripe 側の課金は止まらない。
+  先に Stripe ダッシュボードでサブスクリプションをキャンセルしてから削除すること。
