@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient, createAdminClient } from "@/lib/supabase/server";
 import { planFor, canUseHistory } from "@/lib/plans";
+import { serverError } from "@/lib/api/limits";
 
 type Params = { params: Promise<{ id: string; vid: string }> };
 
@@ -18,7 +19,7 @@ export async function GET(_req: Request, { params }: Params) {
     .select("id, title, doc, created_at")
     .eq("id", vid)
     .maybeSingle();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return serverError(error);
   if (!data) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return NextResponse.json({ version: data });
 }
@@ -45,7 +46,7 @@ export async function POST(_req: Request, { params }: Params) {
     .select("doc, title")
     .eq("id", vid)
     .maybeSingle();
-  if (vErr) return NextResponse.json({ error: vErr.message }, { status: 500 });
+  if (vErr) return serverError(vErr);
   if (!version) return NextResponse.json({ error: "Version not found" }, { status: 404 });
 
   // snapshot current before overwriting
@@ -67,6 +68,6 @@ export async function POST(_req: Request, { params }: Params) {
     .from("mindmaps")
     .update({ title: version.title ?? undefined, doc: version.doc, updated_at: new Date().toISOString() })
     .eq("id", id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return serverError(error);
   return NextResponse.json({ ok: true });
 }

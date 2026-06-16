@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient, createAdminClient } from "@/lib/supabase/server";
 import { planFor, canUseHistory } from "@/lib/plans";
+import { docSizeOk, serverError } from "@/lib/api/limits";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -23,7 +24,7 @@ export async function GET(_req: Request, { params }: Params) {
     .eq("map_id", id)
     .order("created_at", { ascending: false })
     .limit(50);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return serverError(error);
   return NextResponse.json({ versions: data });
 }
 
@@ -46,6 +47,9 @@ export async function POST(req: Request, { params }: Params) {
 
   const body = await req.json().catch(() => null);
   if (!body || !body.doc) return NextResponse.json({ error: "Invalid body" }, { status: 400 });
+  if (!docSizeOk(body.doc)) {
+    return NextResponse.json({ error: "DOC_TOO_LARGE", message: "マップのサイズが大きすぎます。" }, { status: 413 });
+  }
 
   // INSERT は revoke 済み（migration 0006）のため service_role で行う。
   // その前に所有権を user クライアント（RLS）の select で必ず確認する。
@@ -69,7 +73,7 @@ export async function POST(req: Request, { params }: Params) {
     .insert({ map_id: id, title: body.title ?? null, doc: body.doc })
     .select("id, created_at")
     .single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return serverError(error);
 
   // Retention (best-effort, runs right after a new snapshot is created):
   //  1) delete anything older than MAX_AGE_MS

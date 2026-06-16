@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient, createAdminClient } from "@/lib/supabase/server";
 import { planFor, canCreateMap, canImport } from "@/lib/plans";
+import { docSizeOk, clampTitle, serverError } from "@/lib/api/limits";
 
 // GET: list current user's maps
 export async function GET() {
@@ -15,7 +16,7 @@ export async function GET() {
     .select("id, title, updated_at, thumbnail_url")
     .eq("owner_id", user.id)
     .order("updated_at", { ascending: false });
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return serverError(error);
 
   return NextResponse.json({ maps: data });
 }
@@ -53,6 +54,11 @@ export async function POST(req: Request) {
     );
   }
 
+  // インポートされた doc のサイズ上限（重課金/巨大JSON対策）。
+  if (!docSizeOk(body.doc)) {
+    return NextResponse.json({ error: "DOC_TOO_LARGE", message: "マップのサイズが大きすぎます。" }, { status: 413 });
+  }
+
   // INSERT 権限は authenticated から revoke 済み（migration 0006、上限の直叩き回避防止）。
   // プランチェックを通過したここでのみ service_role で作成する。owner_id は必ず本人。
   const admin = createAdminClient();
@@ -60,12 +66,12 @@ export async function POST(req: Request) {
     .from("mindmaps")
     .insert({
       owner_id: user.id,
-      title: body.title ?? "無題のマインドマップ",
+      title: clampTitle(body.title ?? "無題のマインドマップ"),
       doc: body.doc ?? { version: 1, root: { id: "root", text: "Central Topic", children: [] } },
     })
     .select("id")
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return serverError(error);
   return NextResponse.json({ id: data.id });
 }

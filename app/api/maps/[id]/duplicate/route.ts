@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient, createAdminClient } from "@/lib/supabase/server";
 import { planFor, canCreateMap } from "@/lib/plans";
+import { serverError } from "@/lib/api/limits";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -33,7 +34,7 @@ export async function POST(_req: Request, { params }: Params) {
     .select("title, doc, thumbnail_url, tags")
     .eq("id", id)
     .maybeSingle();
-  if (gErr) return NextResponse.json({ error: gErr.message }, { status: 500 });
+  if (gErr) return serverError(gErr);
   if (!original) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   // 元マップの select は user クライアント（RLS）なので他人のマップは 404。
@@ -50,6 +51,6 @@ export async function POST(_req: Request, { params }: Params) {
     })
     .select("id")
     .single();
-  if (iErr) return NextResponse.json({ error: iErr.message }, { status: 500 });
+  if (iErr) return serverError(iErr);
   return NextResponse.json({ id: created.id });
 }

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/server";
+import { docSizeOk, clampTitle, sanitizeThumbnail, serverError } from "@/lib/api/limits";
 
 type Params = { params: Promise<{ token: string }> };
 
@@ -16,7 +17,7 @@ export async function GET(_req: Request, { params }: Params) {
     .select("id, title, doc, updated_at, public_can_edit")
     .eq("public_token", token)
     .maybeSingle();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return serverError(error);
   if (!data) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return NextResponse.json({ map: data });
 }
@@ -29,6 +30,9 @@ export async function PUT(req: Request, { params }: Params) {
 
   const body = await req.json().catch(() => null);
   if (!body) return NextResponse.json({ error: "Invalid body" }, { status: 400 });
+  if (!docSizeOk(body.doc)) {
+    return NextResponse.json({ error: "DOC_TOO_LARGE", message: "マップのサイズが大きすぎます。" }, { status: 413 });
+  }
 
   const admin = createAdminClient();
   const { data: row, error: selErr } = await admin
@@ -36,19 +40,22 @@ export async function PUT(req: Request, { params }: Params) {
     .select("id, public_can_edit")
     .eq("public_token", token)
     .maybeSingle();
-  if (selErr) return NextResponse.json({ error: selErr.message }, { status: 500 });
+  if (selErr) return serverError(selErr);
   if (!row) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (!row.public_can_edit) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
-  if (typeof body.title === "string") update.title = body.title;
+  if (typeof body.title === "string") update.title = clampTitle(body.title);
   if (body.doc !== undefined) update.doc = body.doc;
-  if (typeof body.thumbnail_url === "string") update.thumbnail_url = body.thumbnail_url;
+  if (typeof body.thumbnail_url === "string") {
+    const thumb = sanitizeThumbnail(body.thumbnail_url);
+    if (thumb !== null) update.thumbnail_url = thumb;
+  }
   if (Object.keys(update).length === 1) {
     return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
   }
 
   const { error } = await admin.from("mindmaps").update(update).eq("id", row.id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return serverError(error);
   return NextResponse.json({ ok: true });
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient, createAdminClient } from "@/lib/supabase/server";
 import { planFor, canShare } from "@/lib/plans";
+import { serverError } from "@/lib/api/limits";
 import { randomBytes } from "node:crypto";
 
 type Params = { params: Promise<{ id: string }> };
@@ -49,7 +50,7 @@ export async function POST(req: Request, { params }: Params) {
         .from("mindmaps")
         .update({ public_can_edit: canEdit })
         .eq("id", id);
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      if (error) return serverError(error);
     }
     return NextResponse.json({ token: existing.public_token, canEdit });
   }
@@ -59,7 +60,7 @@ export async function POST(req: Request, { params }: Params) {
     .from("mindmaps")
     .update({ public_token: token, public_can_edit: canEdit })
     .eq("id", id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return serverError(error);
   return NextResponse.json({ token, canEdit });
 }
 
@@ -87,7 +88,7 @@ export async function PATCH(req: Request, { params }: Params) {
     .from("mindmaps")
     .update({ public_can_edit: body.canEdit })
     .eq("id", id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return serverError(error);
   return NextResponse.json({ ok: true, canEdit: body.canEdit });
 }
 
@@ -108,6 +109,6 @@ export async function DELETE(_req: Request, { params }: Params) {
     .from("mindmaps")
     .update({ public_token: null, public_can_edit: false })
     .eq("id", id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return serverError(error);
   return NextResponse.json({ ok: true });
 }

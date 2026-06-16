@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { serverError } from "@/lib/api/limits";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -23,7 +24,7 @@ export async function GET(req: Request, { params }: Params) {
   if (node) q = q.eq("node_id", node);
 
   const { data, error } = await q;
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return serverError(error);
   return NextResponse.json({ comments: data });
 }
 
@@ -48,6 +49,6 @@ export async function POST(req: Request, { params }: Params) {
     .insert({ map_id: id, node_id: body.node_id, author_id: user.id, body: text.slice(0, 4000) })
     .select("id, node_id, author_id, body, created_at")
     .single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return serverError(error);
   return NextResponse.json({ comment: data });
 }
