@@ -9,6 +9,14 @@ function escapeHtml(s: string) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+// color はそのまま innerHTML の style 属性に入るため、書式付き値のみ許可する。
+// 不正値（属性を抜け出す " < > ; 等を含む）を弾いて XSS（共有/インポート経由の保存型）を防ぐ。
+function safeColor(c: string | undefined): string {
+  if (!c) return "";
+  const v = c.trim();
+  return /^(#[0-9a-fA-F]{3,8}|rgba?\([\d.,\s%]+\)|hsla?\([\d.,\s%]+\)|[a-zA-Z]+)$/.test(v) ? v : "";
+}
+
 function runsToHtml(runs: TextRun[]): string {
   if (!runs.length) return "";
   return runs
@@ -18,7 +26,8 @@ function runsToHtml(runs: TextRun[]): string {
       if (r.italic) st.push("font-style:italic");
       const deco = [r.underline ? "underline" : "", r.strike ? "line-through" : ""].filter(Boolean).join(" ");
       if (deco) st.push(`text-decoration:${deco}`);
-      if (r.color) st.push(`color:${r.color}`);
+      const col = safeColor(r.color);
+      if (col) st.push(`color:${col}`);
       // 改行は <br>（末尾でも表示される）。pre-wrap の \n は末尾で消えるため使わない。
       return `<span style="${st.join(";")}">${escapeHtml(r.text).replace(/\n/g, "<br>")}</span>`;
     })

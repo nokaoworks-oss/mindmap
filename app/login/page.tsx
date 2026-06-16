@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { safeNextPath } from "@/lib/safe-next";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -21,7 +22,7 @@ export default function LoginPage() {
   useEffect(() => {
     /* eslint-disable react-hooks/set-state-in-effect -- one-time init from URL */
     const params = new URLSearchParams(window.location.search);
-    setNext(params.get("next") || "/dashboard");
+    setNext(safeNextPath(params.get("next")));
     if (params.get("info") === "password_updated") {
       setInfo("パスワードを更新しました。新しいパスワードでログインしてください。");
     }
