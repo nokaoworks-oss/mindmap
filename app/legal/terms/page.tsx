@@ -26,6 +26,7 @@ export default function TermsPage() {
         <li>本サービスの運営を妨害する行為</li>
         <li>他の利用者または第三者の権利を侵害する行為</li>
         <li>本サービスを通じて取得した情報の無断転載・再配布</li>
+        <li>第三者の個人情報・機微情報を、必要な同意なく本サービスに入力・保存する行為</li>
       </ul>
 
       <h2 className="mt-6 text-lg font-semibold">第6条（コンテンツの権利）</h2>

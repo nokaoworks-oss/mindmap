@@ -4,8 +4,8 @@ import HeroMindmap from "./HeroMindmap";
 // Public marketing landing page. Rendered at "/" for logged-out visitors.
 // Palette follows Claude's warm identity: cream paper (#FAF9F5 / #F0EEE6),
 // terracotta accent (#D97757), warm ink text. The hero holds an animated mind
-// map (see HeroMindmap) that cycles between two presentation scenes; the shared
-// keyframe classes below (lp-edge / lp-node / lp-detail / lp-flag) drive it.
+// map (see HeroMindmap) that plays two presentation scenes once on load; the
+// shared keyframe classes below (lp-edge / lp-node / lp-detail) drive it.
 
 // The global layout locks <body> to 100dvh with overflow hidden, so this page
 // owns its own scroll container.
@@ -19,14 +19,9 @@ export default function Landing() {
           0% { opacity: 0; transform: scale(.6); }
           100% { opacity: 1; transform: scale(1); }
         }
-        @keyframes lp-float {
-          0%, 100% { transform: translateY(0); }
-          50% { transform: translateY(-6px); }
-        }
-        @keyframes lp-expand {
-          0%, 100% { opacity: 0; transform: scale(.5); }
-          12%, 80% { opacity: 1; transform: scale(1); }
-          92% { opacity: 0; transform: scale(.5); }
+        @keyframes lp-grow {
+          0% { opacity: 0; transform: scaleX(.4); }
+          100% { opacity: 1; transform: scaleX(1); }
         }
         @keyframes lp-rise {
           0% { opacity: 0; transform: translateY(14px); }
@@ -40,16 +35,12 @@ export default function Landing() {
         .lp-node {
           transform-box: fill-box;
           transform-origin: center;
-          animation:
-            lp-pop .55s cubic-bezier(.34,1.56,.64,1) both var(--d, 0s),
-            lp-float 6s ease-in-out infinite calc(var(--d, 0s) + .6s);
+          animation: lp-pop .55s cubic-bezier(.34,1.56,.64,1) both var(--d, 0s);
         }
-        .lp-detail { transform-box: fill-box; transform-origin: left center; animation: lp-expand 5s ease-in-out 1.6s infinite both; }
-        @keyframes lp-flagk { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
-        .lp-flag { animation: lp-flagk 1.4s ease-in-out infinite; }
+        .lp-detail { transform-box: fill-box; transform-origin: left center; animation: lp-grow .6s ease 1.8s both; }
         .lp-rise { animation: lp-rise .7s ease both; }
         @media (prefers-reduced-motion: reduce) {
-          .lp-edge, .lp-node, .lp-detail, .lp-flag, .lp-rise { animation: none; stroke-dashoffset: 0; opacity: 1; transform: none; }
+          .lp-edge, .lp-node, .lp-detail, .lp-rise { animation: none; stroke-dashoffset: 0; opacity: 1; transform: none; }
         }
       `}</style>
 

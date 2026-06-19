@@ -2,21 +2,21 @@
 
 import { useEffect, useState } from "react";
 
-// Hero mind-map preview that cycles between two presentation scenes. Each scene
-// is remounted on switch (via React key) so its CSS build animations replay
-// every cycle:
+// Hero mind-map preview that plays two presentation scenes once on load, then
+// settles to a static state (no infinite loops — keeps the page calm and avoids
+// pinning the CPU). Switching scene remounts it (via React key) so its CSS
+// build animations play from the start:
 //   1) AgendaScene — show the table of contents (overview), then drill down into one item
 //   2) FlowScene   — show the current business process, then the improved (shorter) one
-// Keyframe classes (lpe / lpn / lpx / lp-rise / lp-flag) are defined in Landing's <style>.
+// Keyframe classes (lp-edge / lp-node / lp-detail / lp-rise) are defined in Landing's <style>.
 
-const SCENES = 2;
-const DWELL_MS = 8000;
+const SCENE1_MS = 7000;
 
 export default function HeroMindmap() {
   const [scene, setScene] = useState(0);
   useEffect(() => {
-    const t = setInterval(() => setScene((s) => (s + 1) % SCENES), DWELL_MS);
-    return () => clearInterval(t);
+    const t = setTimeout(() => setScene(1), SCENE1_MS);
+    return () => clearTimeout(t);
   }, []);
 
   return (
@@ -122,7 +122,7 @@ function Step({
       <text x={x + w / 2} y={y + h / 2} fill={textColor} fontSize={13} fontWeight={500} textAnchor="middle" dominantBaseline="central">
         {label}
       </text>
-      {variant === "problem" && <circle className="lp-flag" cx={x + w} cy={y} r={5} fill="#D85A30" />}
+      {variant === "problem" && <circle cx={x + w} cy={y} r={5} fill="#D85A30" />}
     </g>
   );
 }
