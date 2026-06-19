@@ -218,24 +218,20 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* ── 社会的証明（Social Proof） ───────────────────────── */}
-      {/* 運営者へ: 下の「（…）」は掲載用プレースホルダです。ローンチ前に、実際に許諾を得た
-          利用者の声へ差し替えてください（虚偽・誇大な体験談は景表法違反のおそれがあります）。 */}
+      {/* ── はじめやすさ（事実ベースの安心材料） ─────────────── */}
       <section className="bg-[#F0EEE6]">
         <div className="mx-auto max-w-6xl px-6 py-16 sm:py-20">
-          <h2 className="text-center text-3xl font-bold tracking-tight">使った人の、ことば。</h2>
+          <h2 className="text-center text-3xl font-bold tracking-tight">迷わず、すぐ始められる。</h2>
           <div className="mt-10 grid gap-5 sm:grid-cols-3">
             {[
-              { hint: "構成が速くなった", role: "（お名前 / 職種）" },
-              { hint: "会議が短くなった", role: "（お名前 / 職種）" },
-              { hint: "説明が伝わるようになった", role: "（お名前 / 職種）" },
-            ].map((v, i) => (
-              <figure key={i} className="rounded-2xl border border-[#E4E1D5] bg-white p-6">
-                <blockquote className="text-sm leading-relaxed text-[#1A1915]">
-                  「（{v.hint}など、利用者の声をここに掲載）」
-                </blockquote>
-                <figcaption className="mt-4 text-xs text-[#8B897F]">— {v.role}</figcaption>
-              </figure>
+              { title: "登録は30秒", body: "メール、または Google・GitHub アカウントですぐに使い始められます。" },
+              { title: "インストール不要", body: "ブラウザだけで完結。共有もリンクひとつで渡せます。" },
+              { title: "無料で始められる", body: "まず2マップまで無料。必要になった時だけ Pro にできます。" },
+            ].map((f) => (
+              <div key={f.title} className="rounded-2xl border border-[#E4E1D5] bg-white p-6">
+                <h3 className="font-semibold text-[#1A1915]">{f.title}</h3>
+                <p className="mt-2 text-sm leading-relaxed text-[#55534B]">{f.body}</p>
+              </div>
             ))}
           </div>
           <div className="mt-8 flex flex-wrap justify-center gap-2 text-sm text-[#6F6E66]">
@@ -355,13 +351,11 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* ── 希少性（Scarcity）バナー ─────────────────────────── */}
-      {/* 運営者へ: ローンチ記念枠の具体的な条件（人数・期限・特典）を決めて下文を更新してください。
-          実体のない期限や人数を表示すると景表法（おとり・誇大）に触れるおそれがあります。 */}
+      {/* ── 開始のうしろ押し（事実のみ・誇大表現なし） ───────── */}
       <section className="mx-auto max-w-6xl px-6 pt-16">
         <div className="rounded-2xl border border-[#E6D8CF] bg-[#FBF1EC] px-6 py-5 text-center">
           <p className="text-sm font-medium text-[#C2613F]">
-            ローンチ記念 — いま登録した方には、先行ユーザー特典をご用意しています。
+            まずは無料で。クレジットカードは不要です。
           </p>
         </div>
       </section>
