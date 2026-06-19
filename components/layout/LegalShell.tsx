@@ -1,9 +1,15 @@
 import Link from "next/link";
 
 // Shared chrome for /legal/* pages and other static informational pages.
+// The global layout locks <body> to 100dvh with overflow hidden, so this shell
+// owns its own scroll container (otherwise long pages are clipped at the fold).
+// Japanese text uses phrase-aware wrapping (word-break: auto-phrase) so lines
+// break at natural 文節 boundaries; text-wrap: pretty avoids orphans. Both are
+// progressive enhancements (ignored by browsers that don't support them).
 export default function LegalShell({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="mx-auto max-w-3xl p-8">
+    <div className="h-[100dvh] overflow-y-auto">
+      <div className="mx-auto max-w-3xl p-8 [word-break:auto-phrase] [text-wrap:pretty]">
       <Link href="/" className="text-sm text-blue-600 hover:underline">← トップに戻る</Link>
       <h1 className="mt-4 mb-6 text-2xl font-bold">{title}</h1>
       <article className="prose prose-sm max-w-none space-y-3 text-gray-700 leading-relaxed">
@@ -17,6 +23,7 @@ export default function LegalShell({ title, children }: { title: string; childre
           <Link href="/legal/tokushou" className="hover:underline">特定商取引法に基づく表記</Link>
         </nav>
       </footer>
+      </div>
     </div>
   );
 }

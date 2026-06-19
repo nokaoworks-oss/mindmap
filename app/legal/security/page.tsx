@@ -11,11 +11,12 @@ export const metadata = { title: "セキュリティ — Mindmap" };
 export default function SecurityPage() {
   return (
     <LegalShell title="セキュリティへの取り組み">
-      <p className="text-xs text-gray-400">最終更新日: 2026-06-18</p>
+      <p className="text-xs text-gray-400">最終更新日: 2026-06-20</p>
 
       <p>
         本サービスは、国際標準 <strong>ISO/IEC 27001</strong> の考え方に準拠した方針のもとで、
         利用者のデータを安全に取り扱うことを最優先に開発・運用しています。
+        具体的には、情報資産の機密性・完全性・可用性を確保するための管理策を整備しています。
       </p>
 
       <h2 className="mt-6 text-lg font-semibold">1. データの保護</h2>
@@ -28,6 +29,7 @@ export default function SecurityPage() {
       <h2 className="mt-6 text-lg font-semibold">2. 安全な設計と継続的な改善</h2>
       <ul className="ml-6 list-disc">
         <li>業界で広く認められたセキュリティのベストプラクティスに沿って設計しています。</li>
+        <li>利用しているソフトウェア（依存ライブラリ）の脆弱性情報を継続的に監視し、必要に応じて速やかに更新します。</li>
         <li>新たな脅威に対応するため、対策を継続的に見直しています。</li>
       </ul>
 
@@ -54,7 +56,7 @@ export default function SecurityPage() {
 
       <h2 className="mt-6 text-lg font-semibold">6. 脆弱性のご報告</h2>
       <p>
-        セキュリティ上の問題を発見された場合は、サイト内のお問い合わせフォームよりご連絡ください。
+        セキュリティ上の問題を発見された場合は、特定商取引法に基づく表記に記載の連絡先までご連絡ください。
         確認のうえ、速やかに対応いたします。
       </p>
     </LegalShell>
