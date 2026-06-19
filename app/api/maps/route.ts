@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient, createAdminClient } from "@/lib/supabase/server";
 import { planFor, canCreateMap, canImport } from "@/lib/plans";
 import { docSizeOk, clampTitle, serverError } from "@/lib/api/limits";
+import { rateLimit, tooManyRequests } from "@/lib/api/ratelimit";
 
 // GET: list current user's maps
 export async function GET() {
@@ -28,6 +29,9 @@ export async function POST(req: Request) {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  // 作成の乱発（直叩きでの上限探り等）を抑止する。
+  if (!rateLimit(`create:${user.id}`, 30, 60_000)) return tooManyRequests();
 
   const { data: profile } = await supabase.from("profiles").select("plan").eq("id", user.id).maybeSingle();
   const plan = planFor(profile?.plan);

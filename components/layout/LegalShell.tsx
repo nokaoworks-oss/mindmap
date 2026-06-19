@@ -13,6 +13,7 @@ export default function LegalShell({ title, children }: { title: string; childre
         <nav className="flex flex-wrap gap-4">
           <Link href="/legal/terms" className="hover:underline">利用規約</Link>
           <Link href="/legal/privacy" className="hover:underline">プライバシーポリシー</Link>
+          <Link href="/legal/security" className="hover:underline">セキュリティ</Link>
           <Link href="/legal/tokushou" className="hover:underline">特定商取引法に基づく表記</Link>
         </nav>
       </footer>

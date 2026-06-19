@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/server";
 import { docSizeOk, clampTitle, sanitizeThumbnail, serverError } from "@/lib/api/limits";
+import { rateLimit, clientKey, tooManyRequests } from "@/lib/api/ratelimit";
 
 type Params = { params: Promise<{ token: string }> };
 
@@ -27,6 +28,9 @@ export async function GET(_req: Request, { params }: Params) {
 export async function PUT(req: Request, { params }: Params) {
   const { token } = await params;
   if (!token || token.length < 16) return NextResponse.json({ error: "Invalid token" }, { status: 400 });
+
+  // 未認証の匿名書き込みのため、IP 単位で乱発を抑止する（自動保存の正常系は通る余裕を確保）。
+  if (!rateLimit(clientKey(req, "pubedit"), 120, 60_000)) return tooManyRequests();
 
   const body = await req.json().catch(() => null);
   if (!body) return NextResponse.json({ error: "Invalid body" }, { status: 400 });

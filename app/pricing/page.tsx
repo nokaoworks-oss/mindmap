@@ -111,6 +111,11 @@ export default function PricingPage() {
           </button>
         </div>
       </div>
+
+      <p className="mt-10 text-center text-sm text-gray-500">
+        ISO/IEC 27001 に準拠した方針で、データを安全に保護しています。{" "}
+        <Link href="/legal/security" className="text-blue-600 hover:underline">セキュリティへの取り組み</Link>
+      </p>
     </main>
   );
 }

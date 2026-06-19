@@ -84,3 +84,7 @@ delete from auth.users where email = 'friend@example.com';
 - 手動 Pro（Stripe 契約なし）はこの操作だけで完結する。
 - Stripe 課金中のユーザーを削除する場合は、`auth.users` の削除では Stripe 側の課金は止まらない。
   先に Stripe ダッシュボードでサブスクリプションをキャンセルしてから削除すること。
+- 個人情報の最小化のため、退会処理では **Stripe 側の Customer も削除（または匿名化）** する。
+  Customer にはメールアドレスと決済履歴が残るため、`auth.users` の削除だけでは当該情報が Stripe に残存する。
+  Stripe ダッシュボード → Customers → 対象 → Delete customer（サブスクキャンセル後）で削除する。
+  プライバシーポリシー「退会・データ削除」で「決済の顧客情報を含めて削除する」と表明しているため、必ず実施すること。
