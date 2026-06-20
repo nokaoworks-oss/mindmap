@@ -133,6 +133,7 @@ export interface Callout {
   h: number;
   tipX: number;     // tail tip (absolute content coords)
   tipY: number;
+  tail?: boolean;       // 既定 true（しっぽあり）。false にするとしっぽのない図形になる
   color?: string;       // border + tail + text color
   background?: string;  // body fill
   fontSize?: number;

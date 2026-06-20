@@ -387,7 +387,9 @@ export const useMapStore = create<MapState>((set, get) => {
           d.summaries = d.summaries.filter((s) => s.nodeIds.length > 0);
         }
         if (d.relations) {
-          d.relations = d.relations.filter((r) => alive(r.from) && alive(r.to));
+          // 端点はノードでも吹き出しでもよいので、現存する吹き出し参照は残す。
+          const ep = (nid: string) => alive(nid) || (d.callouts ?? []).some((c) => c.id === nid);
+          d.relations = d.relations.filter((r) => ep(r.from) && ep(r.to));
         }
         return focusId;
       }),
@@ -417,7 +419,11 @@ export const useMapStore = create<MapState>((set, get) => {
           d.summaries.forEach((s) => (s.nodeIds = s.nodeIds.filter(alive)));
           d.summaries = d.summaries.filter((s) => s.nodeIds.length > 0);
         }
-        if (d.relations) d.relations = d.relations.filter((r) => alive(r.from) && alive(r.to));
+        if (d.relations) {
+          // calloutIds は上で d.callouts から除去済み。現存ノード/吹き出しを参照する関連線だけ残す。
+          const ep = (nid: string) => alive(nid) || (d.callouts ?? []).some((c) => c.id === nid);
+          d.relations = d.relations.filter((r) => ep(r.from) && ep(r.to));
+        }
       });
       set({ selectedIds: [], selectedCalloutIds: [], calloutSelectedId: null });
     },
@@ -484,6 +490,8 @@ export const useMapStore = create<MapState>((set, get) => {
     removeCallout: (id) =>
       commit((d) => {
         d.callouts = (d.callouts ?? []).filter((c) => c.id !== id);
+        // この吹き出しを端点にしていた関連線も一緒に消す。
+        if (d.relations) d.relations = d.relations.filter((r) => r.from !== id && r.to !== id);
       }),
 
     setFontFamily: (font) =>

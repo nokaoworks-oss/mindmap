@@ -259,7 +259,15 @@ export default function MindMapCanvas({
   const fontFamily = doc.fontFamily ?? theme.fontFamily;
   const { nodes, edges, bounds } = useMemo(() => layoutMindMap(doc), [doc]);
   const boundaryRects = useMemo(() => computeBoundaryRects(nodes, doc.boundaries), [nodes, doc.boundaries]);
-  const relationPaths = useMemo(() => computeRelationPaths(nodes, doc.relations), [nodes, doc.relations]);
+  const relationPaths = useMemo(() => computeRelationPaths(nodes, doc.relations, doc.callouts), [nodes, doc.relations, doc.callouts]);
+  // 関連線の端点ハンドルを動かすとき、端点はノードでも吹き出しでもよい。中心座標+サイズで解決する。
+  const findRelEndpoint = (id: string | undefined): { x: number; y: number; width: number; height: number } | undefined => {
+    if (!id) return undefined;
+    const n = nodes.find((nn) => nn.id === id);
+    if (n) return n;
+    const c = (doc.callouts ?? []).find((cc) => cc.id === id);
+    return c ? { x: c.x + c.w / 2, y: c.y + c.h / 2, width: c.w, height: c.h } : undefined;
+  };
   const summaryBraces = useMemo(() => computeSummaryBraces(nodes, doc.summaries), [nodes, doc.summaries]);
   // id -> parentId across all roots (for sibling reorder during drag)
   const parentMap = useMemo(() => {
@@ -1286,22 +1294,22 @@ export default function MindMapCanvas({
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         const rel = doc.relations?.find((x) => x.id === r.id);
-                        const a = nodes.find((n) => n.id === rel?.from);
-                        const b = nodes.find((n) => n.id === rel?.to);
+                        const a = findRelEndpoint(rel?.from);
+                        const b = findRelEndpoint(rel?.to);
                         if (a && b) relDrag.current = { id: r.id, kind: "bend", midX: (a.x + b.x) / 2, midY: (a.y + b.y) / 2, active: false };
                       }} />
                     <circle cx={r.ax} cy={r.ay} r={6} fill={r.color} stroke="#ffffff" strokeWidth={2} style={{ cursor: "crosshair" }}
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         const rel = doc.relations?.find((x) => x.id === r.id);
-                        const node = nodes.find((n) => n.id === rel?.from);
+                        const node = findRelEndpoint(rel?.from);
                         if (node) relDrag.current = { id: r.id, kind: "from", cx: node.x, cy: node.y, w: node.width, h: node.height, active: false };
                       }} />
                     <circle cx={r.bx} cy={r.by} r={6} fill={r.color} stroke="#ffffff" strokeWidth={2} style={{ cursor: "crosshair" }}
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         const rel = doc.relations?.find((x) => x.id === r.id);
-                        const node = nodes.find((n) => n.id === rel?.to);
+                        const node = findRelEndpoint(rel?.to);
                         if (node) relDrag.current = { id: r.id, kind: "to", cx: node.x, cy: node.y, w: node.width, h: node.height, active: false };
                       }} />
                   </>
@@ -1323,6 +1331,7 @@ export default function MindMapCanvas({
               tip handle to redirect the tail. Lives outside the node tree entirely. */}
           {(doc.callouts ?? []).map((c) => {
             const sel = c.id === calloutSelectedId || selectedCalloutIds.includes(c.id);
+            const hasTail = c.tail ?? true;
             const shape = calloutShape(c.x, c.y, c.w, c.h, c.tipX, c.tipY, c.shape ?? "round");
             const fill = c.background ?? "#fef9c3";
             const stroke = c.color ?? "#a16207";
@@ -1348,16 +1357,23 @@ export default function MindMapCanvas({
               };
             };
             return (
-              <g key={c.id} onPointerDown={(e) => { e.stopPropagation(); selectCallout(c.id); }}>
+              <g key={c.id} onPointerDown={(e) => {
+                e.stopPropagation();
+                if (useMapStore.getState().linkingFrom !== null) { useMapStore.getState().nodeClickedForLink(c.id); return; }
+                selectCallout(c.id);
+              }}>
                 {imgGeom && <clipPath id={`co-clip-${c.id}`}><path d={shape.body} /></clipPath>}
-                <path d={shape.tail} fill={fill} stroke={stroke} strokeWidth={1.5} />
+                {hasTail && <path d={shape.tail} fill={fill} stroke={stroke} strokeWidth={1.5} />}
                 <path
                   d={shape.body}
                   fill={fill}
                   stroke={sel ? "#3b82f6" : stroke}
                   strokeWidth={sel ? 2.5 : 1.5}
-                  style={{ cursor: "move" }}
-                  onPointerDown={(e) => { selectCallout(c.id); startDrag(e, "move"); }}
+                  style={{ cursor: linkingFrom !== null ? "crosshair" : "move" }}
+                  onPointerDown={(e) => {
+                    if (useMapStore.getState().linkingFrom !== null) { e.stopPropagation(); useMapStore.getState().nodeClickedForLink(c.id); return; }
+                    selectCallout(c.id); startDrag(e, "move");
+                  }}
                   onDoubleClick={(e) => {
                     e.stopPropagation();
                     startEditingCallout(c.id);
@@ -1446,10 +1462,12 @@ export default function MindMapCanvas({
                         style={{ cursor: k === "nw" || k === "se" ? "nwse-resize" : "nesw-resize" }}
                         onPointerDown={(e) => startDrag(e, k)} />
                     ))}
-                    {/* tail tip handle (吹き出し元を変更) */}
-                    <circle cx={c.tipX} cy={c.tipY} r={6} fill="#ffffff" stroke="#3b82f6" strokeWidth={2}
-                      style={{ cursor: "crosshair" }}
-                      onPointerDown={(e) => startDrag(e, "tip")} />
+                    {/* tail tip handle (吹き出し元を変更)。しっぽ無しのときは出さない。 */}
+                    {hasTail && (
+                      <circle cx={c.tipX} cy={c.tipY} r={6} fill="#ffffff" stroke="#3b82f6" strokeWidth={2}
+                        style={{ cursor: "crosshair" }}
+                        onPointerDown={(e) => startDrag(e, "tip")} />
+                    )}
                   </>
                 )}
               </g>

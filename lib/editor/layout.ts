@@ -1,4 +1,4 @@
-import type { MindNode, MindDoc, Boundary, Relation, Summary, LayoutType, MindTheme, TextRun } from "./types";
+import type { MindNode, MindDoc, Boundary, Relation, Summary, LayoutType, MindTheme, TextRun, Callout } from "./types";
 import { getTheme } from "./themes";
 import { getRuns } from "./runs";
 
@@ -1122,9 +1122,19 @@ export interface RelationPath {
 
 // Curved arrow between two nodes. `bend` offsets the control point so the user can drag to
 // adjust the curve angle; `fromAnchor`/`toAnchor` move the endpoints along the node borders.
-export function computeRelationPaths(nodes: LaidOutNode[], relations: Relation[] | undefined): RelationPath[] {
+export function computeRelationPaths(
+  nodes: LaidOutNode[],
+  relations: Relation[] | undefined,
+  callouts?: Callout[],
+): RelationPath[] {
   if (!relations?.length) return [];
-  const byId = new Map(nodes.map((n) => [n.id, n]));
+  // ノードに加えて吹き出しも端点にできるよう、吹き出しを中心座標の擬似ノードとして登録する。
+  const byId = new Map<string, { x: number; y: number; width: number; height: number }>(
+    nodes.map((n) => [n.id, n]),
+  );
+  for (const c of callouts ?? []) {
+    byId.set(c.id, { x: c.x + c.w / 2, y: c.y + c.h / 2, width: c.w, height: c.h });
+  }
   const out: RelationPath[] = [];
   for (const r of relations) {
     const a = byId.get(r.from);
