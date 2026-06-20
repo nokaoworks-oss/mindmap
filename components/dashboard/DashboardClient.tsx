@@ -327,8 +327,12 @@ export default function DashboardClient({
               <a href={`/editor?id=${m.id}`} className="block">
                 <div className="relative mb-3 flex h-28 items-center justify-center overflow-hidden rounded bg-gray-50">
                   {m.thumbnail_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element -- data: URI, no Next/Image optimization possible
-                    <img src={m.thumbnail_url} alt="" className="max-h-full max-w-full" />
+                    // 背景画像として描画する（<img> だと Edge 等の「画像を Web 検索」ホバー
+                    // ツールバーがサムネイル上に重なって表示されてしまうため）。alt="" の装飾画像。
+                    <div
+                      className="h-full w-full bg-contain bg-center bg-no-repeat"
+                      style={{ backgroundImage: `url("${m.thumbnail_url}")` }}
+                    />
                   ) : (
                     <span className="text-xs text-gray-400">サムネイル未生成</span>
                   )}

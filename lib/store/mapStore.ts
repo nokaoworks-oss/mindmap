@@ -446,7 +446,7 @@ export const useMapStore = create<MapState>((set, get) => {
       const callout: Callout = {
         id, text: "吹き出し",
         x, y, w, h,
-        tipX: x - 60, tipY: y + 110, // default tail points to the lower-left
+        tipX: x + 20, tipY: y + h + 26, // default tail: a short stub pointing to the lower-left
         background: ann.calloutBg, color: ann.callout,
       };
       commit((d) => {

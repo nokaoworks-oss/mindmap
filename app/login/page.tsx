@@ -15,6 +15,7 @@ export default function LoginPage() {
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -47,6 +48,9 @@ export default function LoginPage() {
     const supabase = createClient();
     try {
       if (mode === "signup") {
+        if (password !== confirm) {
+          throw new Error("パスワードが一致しません。もう一度ご確認ください。");
+        }
         // 確認メールのリンクは /auth/callback に戻す（指定しないと Site URL のトップへ
         // 戻され、code が交換されず未認証のままログイン画面に戻ってしまう）。
         const emailRedirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
@@ -145,6 +149,17 @@ export default function LoginPage() {
           onChange={(e) => setPassword(e.target.value)}
           className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
         />
+        {mode === "signup" && (
+          <input
+            type="password"
+            required
+            minLength={6}
+            placeholder="パスワード（確認のため再入力）"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+          />
+        )}
         {error && <p className="text-sm text-red-600">{error}</p>}
         {info && <p className="text-sm text-green-600">{info}</p>}
         <button
@@ -164,6 +179,7 @@ export default function LoginPage() {
       <button
         onClick={() => {
           setMode(mode === "signin" ? "signup" : "signin");
+          setConfirm("");
           setError(null);
           setInfo(null);
         }}
