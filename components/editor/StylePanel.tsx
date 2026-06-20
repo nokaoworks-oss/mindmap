@@ -218,6 +218,15 @@ function CalloutEditor({ id }: { id: string }) {
         </select>
       </div>
       <div className="flex items-center justify-between gap-2 py-1">
+        <span className="text-sm text-gray-600">しっぽ</span>
+        <div className="flex w-[72px]">
+          <button onClick={() => updateCallout(id, { tail: true })}
+            className={`h-7 flex-1 rounded-l border text-sm ${(c.tail ?? true) ? "border-blue-500 bg-blue-50 text-blue-700" : "border-gray-200 text-gray-700 hover:bg-gray-50"}`}>あり</button>
+          <button onClick={() => updateCallout(id, { tail: false })}
+            className={`-ml-px h-7 flex-1 rounded-r border text-sm ${(c.tail ?? true) ? "border-gray-200 text-gray-700 hover:bg-gray-50" : "border-blue-500 bg-blue-50 text-blue-700"}`}>なし</button>
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-2 py-1">
         <span className="text-sm text-gray-600">背景色</span>
         <div className="w-[72px]"><ColorPicker value={c.background ?? "#ffffff"} onChange={(v) => updateCallout(id, { background: v })} trigger="🖊" title="吹き出しの背景色" noFill /></div>
       </div>
@@ -258,7 +267,7 @@ function CalloutEditor({ id }: { id: string }) {
       <input value={c.url ?? ""} placeholder="URL (https://...)" onChange={(e) => updateCallout(id, { url: e.target.value || undefined })}
         className="mt-2 w-full rounded border border-gray-200 px-2 py-1 text-xs focus:border-blue-500 focus:outline-none" />
 
-      <button onClick={() => updateCallout(id, { runs: undefined, checkbox: undefined, icon: undefined, url: undefined, image: undefined, color: "#000000", background: "#ffffff", shape: "round", fontSize: undefined })}
+      <button onClick={() => updateCallout(id, { runs: undefined, checkbox: undefined, icon: undefined, url: undefined, image: undefined, color: "#000000", background: "#ffffff", shape: "round", tail: true, fontSize: undefined })}
         className="mt-4 w-full rounded border border-gray-200 py-1 text-xs text-gray-600 hover:bg-gray-50">
         スタイルをリセット
       </button>

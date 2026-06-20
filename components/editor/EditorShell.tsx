@@ -110,10 +110,34 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
   const saving = useRef(false);
   // unique id per tab for the live broadcast (so we don't apply our own echoes)
   const senderId = useRef<string>("");
+  // ログイン済みユーザーの共同編集ラベル。未ログインなら null のままで focusName(senderId) に
+  // フォールバックする（＝現状の「👤 ランダム4桁」表示）。
+  const myNameRef = useRef<string | null>(null);
+  // presence ペイロード生成関数への参照（名前が後から解決したとき再 track するため）。
+  const buildPresenceRef = useRef<(() => unknown) | null>(null);
   // true while we're applying a remote update — gates our broadcast subscriber so we don't
   // echo a peer's change back to them (which, with debounce, could ship a stale doc and
   // clobber their newer local edits). Cleared on a microtask after the store update flushes.
   const applyingRemote = useRef(false);
+
+  // ログイン済みの閲覧者なら、共同編集ラベルを「👤 表示名」にする（未ログインは現状維持）。
+  // 名前の解決後に既に他編集者がいれば presence を再送して相手側の表示を更新する。
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const supabase = createClient();
+      const { data: { user } } = await supabase.auth.getUser();
+      if (cancelled || !user) return;
+      const { data: profile } = await supabase
+        .from("profiles").select("display_name").eq("id", user.id).maybeSingle();
+      if (cancelled) return;
+      const name = profile?.display_name?.trim() || (user.email ? user.email.split("@")[0] : "");
+      if (!name) return;
+      myNameRef.current = "👤 " + name;
+      if (othersCount.current > 0) channelRef.current?.track(buildPresenceRef.current?.() ?? {}).catch(() => {});
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
   // load once on mount: public-edit > cloud (?id=) > localStorage
   useEffect(() => {
@@ -356,9 +380,10 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
         focusId: f?.id ?? null,
         focusKind: f?.kind ?? "node",
         color: focusColor(senderId.current),
-        name: focusName(senderId.current),
+        name: myNameRef.current ?? focusName(senderId.current),
       };
     };
+    buildPresenceRef.current = buildPresence;
 
     // broadcast our own changes on every store update (debounced)
     let bt: ReturnType<typeof setTimeout> | null = null;
