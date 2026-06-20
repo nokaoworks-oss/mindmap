@@ -70,7 +70,7 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
   const setTheme = useMapStore((s) => s.setTheme);
   const setLayout = useMapStore((s) => s.setLayout);
   const setNodeLayout = useMapStore((s) => s.setNodeLayout);
-  const layoutTargetId = useMapStore((s) => s.selectedIds[s.selectedIds.length - 1] ?? null);
+  const layoutTargetIds = useMapStore((s) => s.selectedIds);
   // 選択ノード（未選択時はルート）の実効レイアウトを常に表示する。
   const currentLayout = useMapStore((s) =>
     effectiveLayoutType(s.doc, s.selectedIds[s.selectedIds.length - 1] ?? s.doc.root.id)
@@ -206,8 +206,8 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
       <LayoutPicker
         value={currentLayout}
         onSelect={(v) => {
-          if (layoutTargetId == null) setLayout(v);
-          else setNodeLayout(layoutTargetId, v);
+          if (layoutTargetIds.length === 0) setLayout(v);
+          else layoutTargetIds.forEach((id) => setNodeLayout(id, v));
         }}
       />
       <label className="ml-1 flex flex-col items-center gap-0.5 text-[11px] text-gray-600">
