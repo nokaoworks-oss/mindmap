@@ -8,6 +8,7 @@ import { useMapStore } from "@/lib/store/mapStore";
 import { getTheme } from "@/lib/editor/themes";
 import { generateThumbnailDataUri } from "@/lib/editor/thumbnail";
 import type { MindDoc } from "@/lib/editor/types";
+import { diffDoc, applyDocPatch, type DocPatch } from "@/lib/editor/docPatch";
 import { createClient } from "@/lib/supabase/client";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 
@@ -18,6 +19,15 @@ const LOCAL_DEBOUNCE_MS = 700;
 const CLOUD_DEBOUNCE_MS = 5000; // DB 永続化（Cloudflare 経由）。5秒デバウンス
 const VERSION_SNAPSHOT_INTERVAL_MS = 20 * 60 * 1000;
 const LIVE_BROADCAST_DEBOUNCE_MS = 600; // co-editing live broadcast
+// Supabase Realtime broadcast のペイロード上限(~256KB)に対する安全圏。doc がこれを超えたら
+// 全体リコンサイル(whole-doc)は未達になり得るため、postgres_changes を機に DB から再取得する。
+// （差分パッチは通常これより遥かに小さいので影響を受けない。）
+const BROADCAST_SAFE_BYTES = 200_000;
+// 全体リコンサイルの送信間隔。差分が漏れても idle 受信側がこれで整合を回復する保険。
+const RECONCILE_INTERVAL_MS = 25_000;
+// 匿名（公開リンク）編集者は RLS により postgres_changes を受け取れないため、idle 時に
+// この間隔で DB をポーリングして整合を回復する。
+const PUBLIC_POLL_MS = 20_000;
 // アイドル時は Realtime 接続を切断して同時接続枠/メッセージを消費しない。
 // 操作（ポインタ/キー/編集）があれば即時に再接続する。
 const IDLE_DISCONNECT_MS = 10 * 60 * 1000; // 前面タブ: 10分無操作で切断
@@ -33,9 +43,16 @@ interface Saved {
   doc: unknown;
 }
 
+// 全体リコンサイル用（join 時・定期）。差分が漏れても idle 時にこれで整合を回復する。
 interface LivePayload {
   senderId: string;
   doc: MindDoc;
+  title: string;
+}
+// 通常の差分同期。変更されたノード/オブジェクトだけを送る（別箇所の同時編集を上書きしない）。
+interface LivePatchPayload {
+  senderId: string;
+  patch: DocPatch;
   title: string;
 }
 
@@ -69,6 +86,7 @@ export interface RemoteFocus {
   kind: FocusKind;
   color: string;
   name: string;
+  editing: boolean; // true = そのオブジェクトを編集中（他者はロックされ編集不可）
 }
 
 interface EditorShellProps {
@@ -269,23 +287,23 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
     };
   }, [saveNow]);
 
-  // Live concurrent editing via Supabase Realtime BROADCAST.
+  // Live concurrent editing via Supabase Realtime BROADCAST — DIFF (partial) sync.
   //
   // Strategy:
-  //  - Each tab joins channel `map:<id>:live`
-  //  - On every doc change (debounced 600ms), broadcast { senderId, doc, title }
-  //  - When we receive a broadcast with a different senderId, apply it to the store
-  //    (last-write-wins on the whole doc — no CRDT merging)
-  //  - Suppress the immediate next outbound broadcast so we don't echo back forever
-  //  - Presence count is shown in the header to indicate "x people editing"
+  //  - Each tab joins channel `map:<id>:live`.
+  //  - On every doc change, broadcast only the CHANGED nodes/objects as a patch (event "patch"),
+  //    diffed against `baseline` (= what peers already know). 別箇所の同時編集は互いを上書きしない。
+  //  - Receivers apply the patch to their own doc (applyRemotePatch). The object the local user is
+  //    *currently editing* keeps its local text/runs (入力中の文字が消えない).
+  //  - Reconciliation safety net (event "doc", full snapshot): sent on peer join and periodically.
+  //    Receivers apply it only when idle (!dirty && !editingId) so it never clobbers in-progress work.
+  //    Anonymous (public-link) editors poll the DB instead (RLS blocks postgres_changes for them).
+  //  - Presence count is shown in the header to indicate "x people editing".
   //
   // Limitations:
-  //  - Last-write-wins: if Alice and Bob edit at the same time, the later broadcast wins.
-  //    For non-overlapping edits (different nodes) this is fine; for overlapping edits the
-  //    earlier writer loses. Real CRDT (Yjs) is the proper fix and is intentionally out of
-  //    scope here for v1 of the feature.
-  //  - Supabase Realtime broadcast payload limit is ~256KB; a big map will fall back to the
-  //    "saved → postgres_changes echo → reload banner" path automatically.
+  //  - Concurrent edits to the *same* object still resolve last-write-wins (no per-field CRDT merge).
+  //    Real CRDT (Yjs) is out of scope for v1; the diff sync removes the cross-object clobbering that
+  //    caused edits on different nodes to disappear.
   useEffect(() => {
     if (!mapId || !live || tabBlocked || liveFull) return;
     const supabase = createClient();
@@ -294,27 +312,52 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
     });
     channelRef.current = channel;
 
+    // baseline = 「相手が既に知っている doc 状態」。差分はこれと現在の doc の diff として送る。
+    // 自分の未送信編集は baseline に含めない（＝echo を防ぎ、相手の変更だけ取り込む）。
+    let baseline: MindDoc = useMapStore.getState().doc;
+    // 定期リコンサイルの送信者は1人だけ（senderId 最小）に限定。両者が送ると分岐時に発振するため。
+    let isReconcileLeader = false;
+
+    // 全体スナップショット(join/定期リコンサイル/refetch/poll)を「差分」として適用する。
+    // doc 全置換ではなく diff 適用にすることで undo 履歴を壊さず、同期済みなら何もしない。
+    // 編集中/未保存(dirty)のときは触らない（入力中の変更を消さない）。
+    const applyFullDoc = (incomingDoc: MindDoc, incomingTitle: string) => {
+      const st = useMapStore.getState();
+      if (st.dirty || st.editingId) return;
+      const patch = diffDoc(st.doc, incomingDoc);
+      applyingRemote.current = true;
+      if (patch) useMapStore.getState().applyRemotePatch(patch, incomingTitle);
+      else if (st.title !== incomingTitle) useMapStore.setState({ title: incomingTitle });
+      baseline = incomingDoc;
+      queueMicrotask(() => { applyingRemote.current = false; });
+    };
+
     channel
-      .on("broadcast", { event: "doc" }, ({ payload }) => {
-        const p = payload as LivePayload;
-        if (!p || p.senderId === senderId.current) return;
-        // Apply the peer's doc+title in a SINGLE store update so our broadcast subscriber
-        // fires at most once while applyingRemote is set — no echo back. Mark clean so our
-        // autosave doesn't re-persist it (the originator already saved via their own path).
-        // Preserve selectedIds/editingId so a remote update doesn't yank us out of an
-        // in-progress text edit.
+      .on("broadcast", { event: "patch" }, ({ payload }) => {
+        // 差分同期: 変更されたノード/オブジェクトだけを適用する（別箇所の同時編集を上書きしない）。
+        const p = payload as LivePatchPayload;
+        if (!p || p.senderId === senderId.current || !p.patch) return;
+        console.info("[live] recv patch from", p.senderId.slice(0, 8));
         applyingRemote.current = true;
-        useMapStore.setState({ doc: p.doc, title: p.title, past: [], future: [], dirty: false });
+        useMapStore.getState().applyRemotePatch(p.patch, p.title);
+        baseline = applyDocPatch(baseline, p.patch); // baseline にも相手の変更を反映（echo 防止）
         queueMicrotask(() => {
           applyingRemote.current = false;
         });
       })
+      .on("broadcast", { event: "doc" }, ({ payload }) => {
+        // 全体リコンサイル（join 時・定期）。差分の取りこぼしや適用ズレを idle 時に回復する保険。
+        const p = payload as LivePayload;
+        if (!p || p.senderId === senderId.current) return;
+        applyFullDoc(p.doc, p.title);
+      })
       .on("presence", { event: "sync" }, () => {
         const state = channel.presenceState() as Record<
           string,
-          Array<{ focusId?: string | null; focusKind?: FocusKind; color?: string; name?: string }>
+          Array<{ focusId?: string | null; focusKind?: FocusKind; editing?: boolean; color?: string; name?: string }>
         >;
         const others = Object.entries(state).filter(([k]) => k !== senderId.current);
+        console.info(`[live] presence sync: ${others.length} other(s); total keys=${Object.keys(state).length}`);
         // 上限超過: このタブはリアルタイム同期から退出（編集自体は autosave 経由で継続可能）
         if (others.length >= MAX_LIVE_EDITORS) {
           setLiveFull(true);
@@ -323,41 +366,74 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
         const wasAlone = othersCount.current === 0;
         othersCount.current = others.length;
         setPresence(others.length);
-        // 孤立中はフォーカス再送信を止めているので、誰かが入室したら現状を一度送る
+        // リーダー選出（senderId 最小）。定期リコンサイルはリーダーのみ送る。
+        isReconcileLeader =
+          [senderId.current, ...others.map(([k]) => k)].sort()[0] === senderId.current;
+        // 孤立中はフォーカス再送信を止めているので、誰かが入室したら現状を一度送る。
+        // あわせて全体スナップショットを1回送り、新規参加者を現在の状態に同期する（差分の基準）。
         if (wasAlone && others.length > 0) {
           channel.track(buildPresence()).catch(() => {});
+          const st = useMapStore.getState();
+          baseline = st.doc;
+          channel.send({
+            type: "broadcast",
+            event: "doc",
+            payload: { senderId: senderId.current, doc: st.doc, title: st.title } satisfies LivePayload,
+          }).catch(() => {});
         }
-        setRemoteFoci(
-          others
-            .map(([k, metas]) => {
-              const m = metas[metas.length - 1] ?? {};
-              return {
-                id: k,
-                objectId: m.focusId ?? null,
-                kind: (m.focusKind ?? "node") as FocusKind,
-                color: m.color ?? "#888",
-                name: m.name ?? "編集者",
-              };
-            })
-            .filter((f): f is RemoteFocus => typeof f.objectId === "string")
-        );
-      })
-      // postgres_changes still used as a *fallback* notification when broadcast was missed
-      // (page just opened, payload too large, etc.). Shows nothing if broadcast already
-      // delivered the change.
-      .on(
+        const foci = others
+          .map(([k, metas]) => {
+            const m = metas[metas.length - 1] ?? {};
+            return {
+              id: k,
+              objectId: m.focusId ?? null,
+              kind: (m.focusKind ?? "node") as FocusKind,
+              editing: !!m.editing,
+              color: m.color ?? "#888",
+              name: m.name ?? "編集者",
+            };
+          })
+          .filter((f): f is RemoteFocus => typeof f.objectId === "string");
+        setRemoteFoci(foci);
+        // 他ユーザーが編集中のオブジェクト = ロック対象（自分は編集不可）
+        useMapStore.getState().setLockedIds(foci.filter((f) => f.editing).map((f) => f.objectId));
+      });
+
+    // postgres_changes は認証済みユーザーのみ購読する。匿名(公開リンク)ユーザーは mindmaps の
+    // SELECT RLS を持たない(migration 0004)ため、この binding が認可エラーになりチャンネル全体
+    // (presence/broadcast)を不安定化させる＝在席が同期されない/編集が相手に届かない原因。匿名側は
+    // broadcast + 定期ポーリング(publicPollTimer)で同期するので postgres_changes は不要。
+    if (!publicEdit) {
+      channel.on(
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "mindmaps", filter: `id=eq.${mapId}` },
         () => {
-          if (Date.now() - lastSelfWriteAt.current < 3000) return;
-          // we don't show a banner anymore — broadcast handles the live sync.
-        }
-      )
-      .subscribe(async (status) => {
-        if (status === "SUBSCRIBED") {
-          await channel.track(buildPresence());
-        }
-      });
+          if (Date.now() - lastSelfWriteAt.current < 3000) return; // 自分の保存のエコー
+          // 小さい doc は broadcast が確実に届くので再取得不要（無駄な egress を避ける）。
+          // 大きい doc（画像インライン保存などで肥大化）は broadcast がペイロード上限 ~256KB を
+          // 超えて未達になり得るため、相手の保存を機に最新 doc を再取得して反映する（フォールバック）。
+          const cur = useMapStore.getState();
+          let approxSize = 0;
+          try { approxSize = JSON.stringify(cur.doc).length; } catch { approxSize = Infinity; }
+          if (approxSize < BROADCAST_SAFE_BYTES) return; // この範囲は broadcast に任せる
+          fetch(`/api/maps/${mapId}`)
+            .then((r) => (r.ok ? r.json() : Promise.reject(r)))
+            .then(({ map }) => {
+              if (!map?.doc?.root) return;
+              if (Date.now() - lastSelfWriteAt.current < 3000) return; // 取得中に自分が保存した
+              applyFullDoc(map.doc, map.title);
+            })
+            .catch((e) => console.warn("[live] fallback refetch failed", e));
+        },
+      );
+    }
+
+    channel.subscribe(async (status, err) => {
+      console.info(`[live] channel status: ${status}${err ? " err=" + err.message : ""} (publicEdit=${!!publicEdit})`);
+      if (status === "SUBSCRIBED") {
+        await channel.track(buildPresence());
+      }
+    });
 
     // current focus = the object being edited/selected (node / callout / boundary / relation / summary)
     const focusTarget = (): { id: string; kind: FocusKind } | null => {
@@ -375,42 +451,101 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
     };
     const buildPresence = () => {
       const f = focusTarget();
+      const st = useMapStore.getState();
       return {
         at: Date.now(),
         focusId: f?.id ?? null,
         focusKind: f?.kind ?? "node",
+        editing: !!st.editingId && st.editingId === f?.id, // 編集中＝そのオブジェクトをロック
         color: focusColor(senderId.current),
         name: myNameRef.current ?? focusName(senderId.current),
       };
     };
     buildPresenceRef.current = buildPresence;
 
-    // broadcast our own changes on every store update (debounced)
+    // broadcast our own changes as a DIFF (changed nodes/objects only) on every store update.
+    // throttle (leading + trailing): 直近送信から十分経っていれば即時送信し、連続入力中は最大
+    // LIVE_BROADCAST_DEBOUNCE_MS 間隔でまとめ送り（送信回数を抑え無料枠を節約）。
     let bt: ReturnType<typeof setTimeout> | null = null;
+    let lastSentAt = 0;
     let lastFocus: string | null | undefined;
-    const unsub = useMapStore.subscribe((state) => {
-      // re-publish presence when our focus changes — but only when someone is watching
+    const flush = () => {
+      bt = null;
+      if (othersCount.current === 0) return;
+      const st = useMapStore.getState();
+      const patch = diffDoc(baseline, st.doc);
+      if (!patch) return; // doc に変化なし（選択変更のみ等）→ 送らない
+      lastSentAt = Date.now();
+      baseline = st.doc;
+      channel.send({
+        type: "broadcast",
+        event: "patch",
+        payload: { senderId: senderId.current, patch, title: st.title } satisfies LivePatchPayload,
+      }).then((res) => {
+        // 'ok' 以外（上限超過等）は未達。idle 時の全体リコンサイル/refetch が相手側を救済する。
+        if (res !== "ok") console.warn("[live] patch not delivered:", res);
+      }).catch((e) => console.warn("[live] patch send error", e));
+    };
+    const unsub = useMapStore.subscribe(() => {
+      // re-publish presence when our focus OR editing(lock) state changes — only when someone watches.
+      // editing 状態を署名に含めないと「選択→編集」遷移(同一オブジェクト)でロックが相手へ伝わらない。
       const ft = focusTarget();
-      const f = ft ? `${ft.kind}:${ft.id}` : null;
+      const editingNow = useMapStore.getState().editingId;
+      const f = ft ? `${ft.kind}:${ft.id}:${editingNow === ft.id ? "E" : "S"}` : null;
       if (f !== lastFocus) {
         lastFocus = f;
         if (othersCount.current > 0) channel.track(buildPresence()).catch(() => {});
       }
       if (applyingRemote.current) return; // don't echo a remote-applied change back to peers
       if (othersCount.current === 0) return; // 誰もいなければ broadcast しない（メッセージ節約）
-      if (bt) clearTimeout(bt);
-      bt = setTimeout(() => {
-        if (othersCount.current === 0) return;
-        channel.send({
-          type: "broadcast",
-          event: "doc",
-          payload: { senderId: senderId.current, doc: state.doc, title: state.title } satisfies LivePayload,
-        }).catch(() => {});
-      }, LIVE_BROADCAST_DEBOUNCE_MS);
+      const since = Date.now() - lastSentAt;
+      if (since >= LIVE_BROADCAST_DEBOUNCE_MS) {
+        if (bt) { clearTimeout(bt); bt = null; }
+        flush(); // leading edge: 即時送信
+      } else if (!bt) {
+        bt = setTimeout(flush, LIVE_BROADCAST_DEBOUNCE_MS - since); // trailing: 次の送信枠でまとめ送り
+      }
     });
+
+    // 定期リコンサイル: 全体スナップショットを流し、差分の取りこぼし/適用ズレを idle 受信側で回復。
+    // doc が大きすぎる場合は broadcast 上限を超えるので送らない（差分＋refetch に任せる）。
+    const reconcileTimer = setInterval(() => {
+      if (othersCount.current === 0 || !isReconcileLeader) return;
+      const st = useMapStore.getState();
+      let size = 0;
+      try { size = JSON.stringify(st.doc).length; } catch { size = Infinity; }
+      if (size >= BROADCAST_SAFE_BYTES) return;
+      baseline = st.doc;
+      channel.send({
+        type: "broadcast",
+        event: "doc",
+        payload: { senderId: senderId.current, doc: st.doc, title: st.title } satisfies LivePayload,
+      }).catch(() => {});
+    }, RECONCILE_INTERVAL_MS);
+
+    // 匿名（公開リンク）編集者は RLS で postgres_changes を受け取れないため、idle 時に DB を
+    // ポーリングして整合を回復する（差分の取りこぼし／大容量時の保険）。共同編集中のみ作動。
+    let publicPollTimer: ReturnType<typeof setInterval> | null = null;
+    if (publicEdit) {
+      publicPollTimer = setInterval(() => {
+        if (othersCount.current === 0) return;
+        const st = useMapStore.getState();
+        if (st.dirty || st.editingId) return; // 編集中/未保存は触らない（消さない）
+        fetch(`/api/public/${publicEdit.token}`)
+          .then((r) => (r.ok ? r.json() : Promise.reject(r)))
+          .then(({ map }) => {
+            if (!map?.doc?.root) return;
+            if (Date.now() - lastSelfWriteAt.current < 3000) return;
+            applyFullDoc(map.doc, map.title);
+          })
+          .catch(() => {});
+      }, PUBLIC_POLL_MS);
+    }
 
     return () => {
       if (bt) clearTimeout(bt);
+      clearInterval(reconcileTimer);
+      if (publicPollTimer) clearInterval(publicPollTimer);
       unsub();
       channelRef.current = null;
       othersCount.current = 0;

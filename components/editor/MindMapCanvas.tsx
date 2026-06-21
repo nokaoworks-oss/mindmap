@@ -259,16 +259,20 @@ export default function MindMapCanvas({
   const fontFamily = doc.fontFamily ?? theme.fontFamily;
   const { nodes, edges, bounds } = useMemo(() => layoutMindMap(doc), [doc]);
   const boundaryRects = useMemo(() => computeBoundaryRects(nodes, doc.boundaries), [nodes, doc.boundaries]);
-  const relationPaths = useMemo(() => computeRelationPaths(nodes, doc.relations, doc.callouts), [nodes, doc.relations, doc.callouts]);
-  // 関連線の端点ハンドルを動かすとき、端点はノードでも吹き出しでもよい。中心座標+サイズで解決する。
+  const summaryBraces = useMemo(() => computeSummaryBraces(nodes, doc.summaries), [nodes, doc.summaries]);
+  const relationPaths = useMemo(() => computeRelationPaths(nodes, doc.relations, doc.callouts, doc.boundaries, doc.summaries), [nodes, doc.relations, doc.callouts, doc.boundaries, doc.summaries]);
+  // 関連線の端点ハンドルを動かすとき、端点はノード/吹き出し/枠線(囲み)/要約 のいずれでもよい。中心座標+サイズで解決する。
   const findRelEndpoint = (id: string | undefined): { x: number; y: number; width: number; height: number } | undefined => {
     if (!id) return undefined;
     const n = nodes.find((nn) => nn.id === id);
     if (n) return n;
     const c = (doc.callouts ?? []).find((cc) => cc.id === id);
-    return c ? { x: c.x + c.w / 2, y: c.y + c.h / 2, width: c.w, height: c.h } : undefined;
+    if (c) return { x: c.x + c.w / 2, y: c.y + c.h / 2, width: c.w, height: c.h };
+    const b = boundaryRects.find((bb) => bb.id === id);
+    if (b) return { x: b.x + b.width / 2, y: b.y + b.height / 2, width: b.width, height: b.height };
+    const s = summaryBraces.find((ss) => ss.id === id);
+    return s ? { x: s.bbox.x + s.bbox.w / 2, y: s.bbox.y + s.bbox.h / 2, width: s.bbox.w, height: s.bbox.h } : undefined;
   };
-  const summaryBraces = useMemo(() => computeSummaryBraces(nodes, doc.summaries), [nodes, doc.summaries]);
   // id -> parentId across all roots (for sibling reorder during drag)
   const parentMap = useMemo(() => {
     const m = new Map<string, string>();
@@ -871,9 +875,10 @@ export default function MindMapCanvas({
                 key={b.id}
                 onPointerDown={(e) => {
                   e.stopPropagation();
+                  if (useMapStore.getState().linkingFrom !== null) { useMapStore.getState().nodeClickedForLink(b.id); return; }
                   selectBoundary(b.id);
                 }}
-                style={{ cursor: "pointer" }}
+                style={{ cursor: linkingFrom !== null ? "crosshair" : "pointer" }}
               >
                 {/* 背面は塗りのみ（選択ヒット領域兼背景）。枠線・ラベルは前面 overlay で描画 */}
                 <rect
@@ -1191,14 +1196,15 @@ export default function MindMapCanvas({
               if (r) box = { x: r.labelX - 30, y: r.labelY - 14, w: 60, h: 28 };
             }
             if (!box) return null;
-            const pillW = f.name.length * 9 + 14;
+            const label = (f.editing ? "🔒 " : "") + f.name; // 編集中はロック表示
+            const pillW = label.length * 9 + 14;
             return (
               <g key={f.id} style={{ pointerEvents: "none" }}>
-                <rect x={box.x - 3} y={box.y - 3} width={box.w + 6} height={box.h + 6} rx={10} fill="none" stroke={f.color} strokeWidth={2} />
+                <rect x={box.x - 3} y={box.y - 3} width={box.w + 6} height={box.h + 6} rx={10} fill="none" stroke={f.color} strokeWidth={2} strokeDasharray={f.editing ? undefined : "5 4"} />
                 <g transform={`translate(${box.x + box.w / 2},${box.y - 16})`}>
                   <rect x={-pillW / 2} y={-10} width={pillW} height={18} rx={9} fill={f.color} />
                   <text x={0} y={0} textAnchor="middle" dominantBaseline="central" fontSize={11} fontWeight={600} fill="#ffffff" fontFamily={fontFamily}>
-                    {f.name}
+                    {label}
                   </text>
                 </g>
               </g>
@@ -1242,7 +1248,7 @@ export default function MindMapCanvas({
           {summaryBraces.map((b) => {
             const sel = b.id === summarySelectedId;
             return (
-              <g key={b.id} onPointerDown={(e) => { e.stopPropagation(); selectSummary(b.id); }} style={{ cursor: "pointer" }}>
+              <g key={b.id} onPointerDown={(e) => { e.stopPropagation(); if (useMapStore.getState().linkingFrom !== null) { useMapStore.getState().nodeClickedForLink(b.id); return; } selectSummary(b.id); }} style={{ cursor: linkingFrom !== null ? "crosshair" : "pointer" }}>
                 {sel && (
                   <rect x={b.bbox.x - 6} y={b.bbox.y - 6} width={b.bbox.w + 12} height={b.bbox.h + 12} rx={8} fill="none" stroke="#7dd3fc" strokeWidth={1.5} />
                 )}

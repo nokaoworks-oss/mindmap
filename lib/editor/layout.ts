@@ -1126,14 +1126,22 @@ export function computeRelationPaths(
   nodes: LaidOutNode[],
   relations: Relation[] | undefined,
   callouts?: Callout[],
+  boundaries?: Boundary[],
+  summaries?: Summary[],
 ): RelationPath[] {
   if (!relations?.length) return [];
-  // ノードに加えて吹き出しも端点にできるよう、吹き出しを中心座標の擬似ノードとして登録する。
+  // ノードに加えて 吹き出し/枠線(囲み)/要約 も端点にできるよう、中心座標の擬似ノードとして登録する。
   const byId = new Map<string, { x: number; y: number; width: number; height: number }>(
     nodes.map((n) => [n.id, n]),
   );
   for (const c of callouts ?? []) {
     byId.set(c.id, { x: c.x + c.w / 2, y: c.y + c.h / 2, width: c.w, height: c.h });
+  }
+  for (const b of computeBoundaryRects(nodes, boundaries)) {
+    byId.set(b.id, { x: b.x + b.width / 2, y: b.y + b.height / 2, width: b.width, height: b.height });
+  }
+  for (const s of computeSummaryBraces(nodes, summaries)) {
+    byId.set(s.id, { x: s.bbox.x + s.bbox.w / 2, y: s.bbox.y + s.bbox.h / 2, width: s.bbox.w, height: s.bbox.h });
   }
   const out: RelationPath[] = [];
   for (const r of relations) {

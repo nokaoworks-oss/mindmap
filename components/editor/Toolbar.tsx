@@ -144,10 +144,10 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
       {presenceCount > 0 && (
         <span
           className="ml-2 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700"
-          title={`他に ${presenceCount} 人が編集中`}
+          title={`自分を含め ${presenceCount + 1} 人が参加中`}
         >
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-          他 {presenceCount} 人
+          {presenceCount + 1} 人が参加中
         </span>
       )}
 
