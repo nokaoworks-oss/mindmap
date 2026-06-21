@@ -18,21 +18,14 @@ const STORAGE_KEY = "mindmap:autosave";
 const LOCAL_DEBOUNCE_MS = 700;
 const CLOUD_DEBOUNCE_MS = 5000; // DB 永続化（Cloudflare 経由）。5秒デバウンス
 const VERSION_SNAPSHOT_INTERVAL_MS = 20 * 60 * 1000;
-const LIVE_BROADCAST_DEBOUNCE_MS = 600; // co-editing live broadcast
-// Supabase Realtime broadcast のペイロード上限(~256KB)に対する安全圏。doc がこれを超えたら
-// 全体リコンサイル(whole-doc)は未達になり得るため、postgres_changes を機に DB から再取得する。
-// （差分パッチは通常これより遥かに小さいので影響を受けない。）
+const LIVE_BROADCAST_DEBOUNCE_MS = 400; // co-editing 差分ブロードキャストのスロットル間隔
+// Supabase Realtime broadcast のペイロード上限(~256KB)に対する安全圏。差分パッチは通常これより
+// 遥かに小さいが、巨大画像を1ノードに貼った等で単一パッチが超える場合は DB ポーリングで救済する。
 const BROADCAST_SAFE_BYTES = 200_000;
-// 全体リコンサイルの送信間隔。差分が漏れても idle 受信側がこれで整合を回復する保険。
+// 全体スナップショットの定期リコンサイル間隔（leader のみ送信）。差分の取りこぼしを idle 側で回復。
 const RECONCILE_INTERVAL_MS = 25_000;
-// 匿名（公開リンク）編集者は RLS により postgres_changes を受け取れないため、idle 時に
-// この間隔で DB をポーリングして整合を回復する。
-const PUBLIC_POLL_MS = 20_000;
-// アイドル時は Realtime 接続を切断して同時接続枠/メッセージを消費しない。
-// 操作（ポインタ/キー/編集）があれば即時に再接続する。
-const IDLE_DISCONNECT_MS = 10 * 60 * 1000; // 前面タブ: 10分無操作で切断
-const HIDDEN_DISCONNECT_MS = 2 * 60 * 1000; // 非表示タブ: 2分で切断
-const IDLE_CHECK_INTERVAL_MS = 30 * 1000;
+// doc が大きすぎて broadcast できない場合の DB ポーリング間隔（idle 時のみ・全ユーザー共通の保険）。
+const LARGE_DOC_POLL_MS = 15_000;
 // 1マップの同時編集人数の上限（超過分はリアルタイム同期なしで編集継続）。今後調整可。
 const MAX_LIVE_EDITORS = 100;
 // 同一ブラウザで同時に開けるエディタタブ数の上限。
@@ -70,8 +63,9 @@ function focusColor(id: string) {
   for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
   return FOCUS_COLORS[h % FOCUS_COLORS.length];
 }
+// 未ログイン（共有リンク）参加者の表示名。アカウント名が無いので「ゲスト」＋短い識別子。
 function focusName(id: string) {
-  return "👤 " + id.replace(/-/g, "").slice(0, 4);
+  return "ゲスト " + id.replace(/-/g, "").slice(0, 4);
 }
 
 // 共同編集者がフォーカス中のオブジェクト種別。
@@ -103,15 +97,11 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
   // other editors' live focus (which object each is on), rendered on the canvas
   const [remoteFoci, setRemoteFoci] = useState<RemoteFocus[]>([]);
   const channelRef = useRef<RealtimeChannel | null>(null);
-  // Realtime 接続の稼働状態。アイドルで false（切断）、操作で true（再接続）。
-  const [live, setLive] = useState(true);
-  const liveRef = useRef(true);
-  const lastActivityAt = useRef(0); // 初期化はアイドル検知 effect 内で行う
   // 同時編集が MAX_LIVE_EDITORS を超えていた場合 true（このセッション中は同期なしで編集）
   const [liveFull, setLiveFull] = useState(false);
   // 同一ブラウザのエディタタブ数が MAX_EDITOR_TABS を超えた場合 true（編集ブロック）
   const [tabBlocked, setTabBlocked] = useState(false);
-  // 現在の他編集者数。0 のときは broadcast / presence 再送信を止めて無駄な送信を抑える。
+  // 現在の他編集者数（presence 由来）。リコンサイル/ポーリングの作動判定に使う。
   const othersCount = useRef(0);
   // collapsible style sidebar
   const [panelOpen, setPanelOpen] = useState(true);
@@ -152,14 +142,25 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
       const name = profile?.display_name?.trim() || (user.email ? user.email.split("@")[0] : "");
       if (!name) return;
       myNameRef.current = "👤 " + name;
-      if (othersCount.current > 0) channelRef.current?.track(buildPresenceRef.current?.() ?? {}).catch(() => {});
+      // 名前が後から解決したら presence を再送して相手側の表示名を更新する。
+      channelRef.current?.track(buildPresenceRef.current?.() ?? {}).catch(() => {});
     })();
     return () => { cancelled = true; };
   }, []);
 
   // load once on mount: public-edit > cloud (?id=) > localStorage
   useEffect(() => {
-    if (!senderId.current) senderId.current = makeSenderId();
+    // senderId はタブ単位で安定させる（sessionStorage はタブ毎・リロードで保持）。
+    // リロードのたびに新 id を作ると古い presence が幽霊として残り「人数が減らない」原因になる。
+    if (!senderId.current) {
+      let id: string | null = null;
+      try { id = sessionStorage.getItem("mindmap:senderId"); } catch {}
+      if (!id) {
+        id = makeSenderId();
+        try { sessionStorage.setItem("mindmap:senderId", id); } catch {}
+      }
+      senderId.current = id;
+    }
     // ドキュメント確定後に canvas を出す（初期マップが一瞬見える現象を防ぐ）
     const markReady = () => setReady(true);
     if (publicEdit) {
@@ -287,31 +288,26 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
     };
   }, [saveNow]);
 
-  // Live concurrent editing via Supabase Realtime BROADCAST — DIFF (partial) sync.
+  // 共同編集 (Supabase Realtime broadcast + presence) — 差分同期 + オブジェクトロック。
   //
-  // Strategy:
-  //  - Each tab joins channel `map:<id>:live`.
-  //  - On every doc change, broadcast only the CHANGED nodes/objects as a patch (event "patch"),
-  //    diffed against `baseline` (= what peers already know). 別箇所の同時編集は互いを上書きしない。
-  //  - Receivers apply the patch to their own doc (applyRemotePatch). The object the local user is
-  //    *currently editing* keeps its local text/runs (入力中の文字が消えない).
-  //  - Reconciliation safety net (event "doc", full snapshot): sent on peer join and periodically.
-  //    Receivers apply it only when idle (!dirty && !editingId) so it never clobbers in-progress work.
-  //    Anonymous (public-link) editors poll the DB instead (RLS blocks postgres_changes for them).
-  //  - Presence count is shown in the header to indicate "x people editing".
-  //
-  // Limitations:
-  //  - Concurrent edits to the *same* object still resolve last-write-wins (no per-field CRDT merge).
-  //    Real CRDT (Yjs) is out of scope for v1; the diff sync removes the cross-object clobbering that
-  //    caused edits on different nodes to disappear.
+  //  - 各タブが `map:<id>:live` に join。送信可否は購読状態(subscribed)だけで判定し presence に依存しない。
+  //  - doc 変更時は変更されたノード/オブジェクトだけを差分(event "patch")で送信。受信側は applyRemotePatch
+  //    で部分適用（編集中対象の text/runs はローカル保持）。別箇所の同時編集は互いを上書きしない。
+  //  - 整合保険: 全体スナップショット(event "doc")を join 時と定期(leader のみ)に送信。受信側は idle
+  //    (!dirty && !editingId)時のみ適用するので作業中を壊さない。doc が broadcast 上限超の場合のみ DB poll。
+  //  - presence: 参加者数・選択中ユーザー名・編集ロックを共有。退出は pagehide で untrack＋自動 leave。
+  //  - 同一オブジェクトの同時編集はロックで発生しない（＝差分の LWW で安全。CRDT は不要）。
   useEffect(() => {
-    if (!mapId || !live || tabBlocked || liveFull) return;
+    if (!mapId || tabBlocked || liveFull) return;
     const supabase = createClient();
     const channel = supabase.channel(`map:${mapId}:live`, {
       config: { broadcast: { self: false }, presence: { key: senderId.current } },
     });
     channelRef.current = channel;
 
+    // チャンネルが SUBSCRIBED 済みか。送信可否はこれだけで判定し、presence の状態に依存させない
+    // （presence が遅延/不安定でも編集が必ずブロードキャストされるようにする）。
+    let subscribed = false;
     // baseline = 「相手が既に知っている doc 状態」。差分はこれと現在の doc の diff として送る。
     // 自分の未送信編集は baseline に含めない（＝echo を防ぎ、相手の変更だけ取り込む）。
     let baseline: MindDoc = useMapStore.getState().doc;
@@ -399,40 +395,14 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
         useMapStore.getState().setLockedIds(foci.filter((f) => f.editing).map((f) => f.objectId));
       });
 
-    // postgres_changes は認証済みユーザーのみ購読する。匿名(公開リンク)ユーザーは mindmaps の
-    // SELECT RLS を持たない(migration 0004)ため、この binding が認可エラーになりチャンネル全体
-    // (presence/broadcast)を不安定化させる＝在席が同期されない/編集が相手に届かない原因。匿名側は
-    // broadcast + 定期ポーリング(publicPollTimer)で同期するので postgres_changes は不要。
-    if (!publicEdit) {
-      channel.on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "mindmaps", filter: `id=eq.${mapId}` },
-        () => {
-          if (Date.now() - lastSelfWriteAt.current < 3000) return; // 自分の保存のエコー
-          // 小さい doc は broadcast が確実に届くので再取得不要（無駄な egress を避ける）。
-          // 大きい doc（画像インライン保存などで肥大化）は broadcast がペイロード上限 ~256KB を
-          // 超えて未達になり得るため、相手の保存を機に最新 doc を再取得して反映する（フォールバック）。
-          const cur = useMapStore.getState();
-          let approxSize = 0;
-          try { approxSize = JSON.stringify(cur.doc).length; } catch { approxSize = Infinity; }
-          if (approxSize < BROADCAST_SAFE_BYTES) return; // この範囲は broadcast に任せる
-          fetch(`/api/maps/${mapId}`)
-            .then((r) => (r.ok ? r.json() : Promise.reject(r)))
-            .then(({ map }) => {
-              if (!map?.doc?.root) return;
-              if (Date.now() - lastSelfWriteAt.current < 3000) return; // 取得中に自分が保存した
-              applyFullDoc(map.doc, map.title);
-            })
-            .catch((e) => console.warn("[live] fallback refetch failed", e));
-        },
-      );
-    }
+    // postgres_changes は使わない（匿名ユーザーは mindmaps の SELECT RLS を持たず binding が
+    // 認可エラーになりチャンネル全体を不安定化させていた）。整合は「差分＋スナップショット＋
+    // 大容量時の DB ポーリング」で全ユーザー共通に取る。
 
     channel.subscribe(async (status, err) => {
       console.info(`[live] channel status: ${status}${err ? " err=" + err.message : ""} (publicEdit=${!!publicEdit})`);
-      if (status === "SUBSCRIBED") {
-        await channel.track(buildPresence());
-      }
+      subscribed = status === "SUBSCRIBED";
+      if (subscribed) await channel.track(buildPresence());
     });
 
     // current focus = the object being edited/selected (node / callout / boundary / relation / summary)
@@ -471,7 +441,7 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
     let lastFocus: string | null | undefined;
     const flush = () => {
       bt = null;
-      if (othersCount.current === 0) return;
+      if (!subscribed || othersCount.current === 0) return; // 他に誰もいなければ送らない（無料枠節約）
       const st = useMapStore.getState();
       const patch = diffDoc(baseline, st.doc);
       if (!patch) return; // doc に変化なし（選択変更のみ等）→ 送らない
@@ -482,22 +452,22 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
         event: "patch",
         payload: { senderId: senderId.current, patch, title: st.title } satisfies LivePatchPayload,
       }).then((res) => {
-        // 'ok' 以外（上限超過等）は未達。idle 時の全体リコンサイル/refetch が相手側を救済する。
+        // 'ok' 以外（上限超過等）は未達。idle 時の全体リコンサイル/大容量ポーリングが相手側を救済する。
         if (res !== "ok") console.warn("[live] patch not delivered:", res);
       }).catch((e) => console.warn("[live] patch send error", e));
     };
     const unsub = useMapStore.subscribe(() => {
-      // re-publish presence when our focus OR editing(lock) state changes — only when someone watches.
+      // re-publish presence when our focus OR editing(lock) state changes.
       // editing 状態を署名に含めないと「選択→編集」遷移(同一オブジェクト)でロックが相手へ伝わらない。
       const ft = focusTarget();
       const editingNow = useMapStore.getState().editingId;
       const f = ft ? `${ft.kind}:${ft.id}:${editingNow === ft.id ? "E" : "S"}` : null;
       if (f !== lastFocus) {
         lastFocus = f;
-        if (othersCount.current > 0) channel.track(buildPresence()).catch(() => {});
+        if (subscribed) channel.track(buildPresence()).catch(() => {});
       }
       if (applyingRemote.current) return; // don't echo a remote-applied change back to peers
-      if (othersCount.current === 0) return; // 誰もいなければ broadcast しない（メッセージ節約）
+      if (!subscribed || othersCount.current === 0) return;
       const since = Date.now() - lastSentAt;
       if (since >= LIVE_BROADCAST_DEBOUNCE_MS) {
         if (bt) { clearTimeout(bt); bt = null; }
@@ -523,71 +493,44 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
       }).catch(() => {});
     }, RECONCILE_INTERVAL_MS);
 
-    // 匿名（公開リンク）編集者は RLS で postgres_changes を受け取れないため、idle 時に DB を
-    // ポーリングして整合を回復する（差分の取りこぼし／大容量時の保険）。共同編集中のみ作動。
-    let publicPollTimer: ReturnType<typeof setInterval> | null = null;
-    if (publicEdit) {
-      publicPollTimer = setInterval(() => {
-        if (othersCount.current === 0) return;
-        const st = useMapStore.getState();
-        if (st.dirty || st.editingId) return; // 編集中/未保存は触らない（消さない）
-        fetch(`/api/public/${publicEdit.token}`)
-          .then((r) => (r.ok ? r.json() : Promise.reject(r)))
-          .then(({ map }) => {
-            if (!map?.doc?.root) return;
-            if (Date.now() - lastSelfWriteAt.current < 3000) return;
-            applyFullDoc(map.doc, map.title);
-          })
-          .catch(() => {});
-      }, PUBLIC_POLL_MS);
-    }
+    // 大容量フォールバック: doc が broadcast 上限を超えて差分/スナップショットを送れない場合のみ、
+    // idle 時に DB をポーリングして整合を回復する（全ユーザー共通・巨大画像ノード等の保険）。
+    const pollTimer = setInterval(() => {
+      if (othersCount.current === 0) return;
+      const st = useMapStore.getState();
+      if (st.dirty || st.editingId) return; // 編集中/未保存は触らない（消さない）
+      let size = 0;
+      try { size = JSON.stringify(st.doc).length; } catch { size = Infinity; }
+      if (size < BROADCAST_SAFE_BYTES) return; // 小さい doc は broadcast に任せる
+      const url = publicEdit ? `/api/public/${publicEdit.token}` : `/api/maps/${mapId}`;
+      fetch(url)
+        .then((r) => (r.ok ? r.json() : Promise.reject(r)))
+        .then(({ map }) => {
+          if (!map?.doc?.root) return;
+          if (Date.now() - lastSelfWriteAt.current < 3000) return;
+          applyFullDoc(map.doc, map.title);
+        })
+        .catch(() => {});
+    }, LARGE_DOC_POLL_MS);
+
+    // 退出処理: タブを閉じる/遷移する直前に presence を解除して、相手側で即座に人数を減らす。
+    const onLeave = () => { try { channel.untrack(); } catch {} };
+    window.addEventListener("pagehide", onLeave);
 
     return () => {
+      window.removeEventListener("pagehide", onLeave);
       if (bt) clearTimeout(bt);
       clearInterval(reconcileTimer);
-      if (publicPollTimer) clearInterval(publicPollTimer);
+      clearInterval(pollTimer);
       unsub();
       channelRef.current = null;
       othersCount.current = 0;
       setPresence(0);
       setRemoteFoci([]);
+      useMapStore.getState().setLockedIds([]);
       supabase.removeChannel(channel);
     };
-  }, [mapId, live, tabBlocked, liveFull]);
-
-  // アイドル検知: 一定時間操作がなければ Realtime を切断し、次の操作で再接続する。
-  // 非表示タブは短いしきい値で切断（開きっぱなしのタブが接続枠を占有し続けないように）。
-  useEffect(() => {
-    if (!mapId) return;
-    lastActivityAt.current = Date.now();
-    const touch = () => {
-      lastActivityAt.current = Date.now();
-      if (!liveRef.current) {
-        liveRef.current = true;
-        setLive(true);
-      }
-    };
-    window.addEventListener("pointerdown", touch);
-    window.addEventListener("pointermove", touch);
-    window.addEventListener("keydown", touch);
-    window.addEventListener("wheel", touch, { passive: true });
-    document.addEventListener("visibilitychange", touch);
-    const timer = setInterval(() => {
-      const limit = document.hidden ? HIDDEN_DISCONNECT_MS : IDLE_DISCONNECT_MS;
-      if (liveRef.current && Date.now() - lastActivityAt.current > limit) {
-        liveRef.current = false;
-        setLive(false);
-      }
-    }, IDLE_CHECK_INTERVAL_MS);
-    return () => {
-      window.removeEventListener("pointerdown", touch);
-      window.removeEventListener("pointermove", touch);
-      window.removeEventListener("keydown", touch);
-      window.removeEventListener("wheel", touch);
-      document.removeEventListener("visibilitychange", touch);
-      clearInterval(timer);
-    };
-  }, [mapId]);
+  }, [mapId, tabBlocked, liveFull]);
 
   // 同一ブラウザのエディタタブ数制限（BroadcastChannel でタブ間に問い合わせ）。
   // 同一アカウントの別デバイスまでは検知しない（コスト暴走の主因である多タブを抑止する目的）。
