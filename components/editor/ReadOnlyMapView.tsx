@@ -20,7 +20,7 @@ export default function ReadOnlyMapView({ doc }: { doc: MindDoc }) {
   const fontFamily = doc.fontFamily ?? theme.fontFamily;
   const { nodes, edges, bounds } = useMemo(() => layoutMindMap(doc), [doc]);
   const boundaryRects = useMemo(() => computeBoundaryRects(nodes, doc.boundaries), [nodes, doc.boundaries]);
-  const relationPaths = useMemo(() => computeRelationPaths(nodes, doc.relations), [nodes, doc.relations]);
+  const relationPaths = useMemo(() => computeRelationPaths(nodes, doc.relations, doc.callouts, doc.boundaries, doc.summaries), [nodes, doc.relations, doc.callouts, doc.boundaries, doc.summaries]);
   const summaryBraces = useMemo(() => computeSummaryBraces(nodes, doc.summaries), [nodes, doc.summaries]);
 
   // fit once

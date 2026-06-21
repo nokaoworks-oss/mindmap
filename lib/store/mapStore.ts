@@ -3,6 +3,7 @@ import type { MindDoc, MindNode, NodeStyle, MindTheme, LayoutType, Callout, Text
 import { createNode, createEmptyDoc, createId, docRoots } from "@/lib/editor/types";
 import { getRuns, remapRuns, applyStyle, type RichLike } from "@/lib/editor/runs";
 import { getTheme, annotationColors } from "@/lib/editor/themes";
+import { applyDocPatch, type DocPatch } from "@/lib/editor/docPatch";
 
 // runs を反映（プレーンに戻ったら runs を削除して後方互換に保つ）。任意の {runs?} に適用可。
 function setRuns(node: { runs?: TextRun[] }, runs: TextRun[] | undefined) {
@@ -84,13 +85,19 @@ interface MapState {
   setViewCenter: (x: number, y: number) => void;
   editingId: string | null;
   editingSel: { start: number; end: number } | null; // 編集中 textarea の選択範囲（部分スタイル用）
+  lockedIds: Set<string>; // 他ユーザーが編集中で操作不可なオブジェクト（共同編集ロック）
   past: MindDoc[];
   future: MindDoc[];
   dirty: boolean;
 
+  setLockedIds: (ids: string[]) => void;
+  isLocked: (id: string | null | undefined) => boolean;
   setEditingSel: (sel: { start: number; end: number } | null) => void;
   setTitle: (title: string) => void;
   setDoc: (doc: MindDoc, markClean?: boolean) => void;
+  // 共同編集(差分同期): 受信した差分だけを適用する。別箇所の同時編集を上書きしない。
+  // 編集中の対象テキストはローカル値を保持。undo 履歴は破棄しない（頻繁な差分で消さない）。
+  applyRemotePatch: (patch: DocPatch, title: string) => void;
   select: (id: string | null, additive?: boolean) => void;
   setSelection: (ids: string[]) => void;
   setRegionSelection: (nodeIds: string[], calloutIds: string[]) => void; // 範囲選択/Ctrl+A（ノード＋吹き出し）
@@ -190,14 +197,25 @@ export const useMapStore = create<MapState>((set, get) => {
     setViewCenter: (x, y) => set({ viewCenter: { x, y } }),
     editingId: null,
     editingSel: null,
+    lockedIds: new Set(),
     past: [],
     future: [],
     dirty: false,
+
+    setLockedIds: (ids) => set({ lockedIds: new Set(ids) }),
+    isLocked: (id) => (id ? get().lockedIds.has(id) : false),
 
     setEditingSel: (sel) => set({ editingSel: sel }),
     setTitle: (title) => set({ title, dirty: true }),
     setDoc: (doc, markClean = true) =>
       set({ doc, past: [], future: [], selectedIds: [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null, selectedCalloutIds: [], editingId: null, dirty: !markClean }),
+
+    applyRemotePatch: (patch, title) => {
+      const st = get();
+      const doc = applyDocPatch(st.doc, patch, st.editingId ?? undefined);
+      // dirty は維持（自分の未送信編集は残る）。past/future は触らず undo 履歴を保つ。
+      set({ doc, title, dirty: st.dirty });
+    },
 
     select: (id, additive = false) => {
       const clear = { boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null, selectedCalloutIds: [], editingId: null };
@@ -217,9 +235,15 @@ export const useMapStore = create<MapState>((set, get) => {
     selectBoundary: (id) => set({ boundarySelectedId: id, selectedIds: [], relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null, selectedCalloutIds: [], editingId: null }),
     selectRelation: (id) => set({ relationSelectedId: id, selectedIds: [], boundarySelectedId: null, summarySelectedId: null, calloutSelectedId: null, selectedCalloutIds: [], editingId: null }),
     selectSummary: (id) => set({ summarySelectedId: id, selectedIds: [], boundarySelectedId: null, relationSelectedId: null, calloutSelectedId: null, selectedCalloutIds: [], editingId: null }),
-    startEditing: (id) => set({ editingId: id, editingSel: null, selectedIds: id ? [id] : [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null, selectedCalloutIds: [] }),
+    startEditing: (id) => {
+      if (id && get().lockedIds.has(id)) { set({ selectedIds: [id], editingId: null }); return; } // 他ユーザーが編集中→ロック（選択は許可）
+      set({ editingId: id, editingSel: null, selectedIds: id ? [id] : [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, calloutSelectedId: null, selectedCalloutIds: [] });
+    },
     stopEditing: () => set({ editingId: null, editingSel: null }),
-    startEditingCallout: (id) => set({ editingId: id, editingSel: null, calloutSelectedId: id, selectedIds: [], selectedCalloutIds: [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null }),
+    startEditingCallout: (id) => {
+      if (id && get().lockedIds.has(id)) { set({ calloutSelectedId: id, editingId: null }); return; } // ロック中
+      set({ editingId: id, editingSel: null, calloutSelectedId: id, selectedIds: [], selectedCalloutIds: [], boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null });
+    },
     setRegionSelection: (nodeIds, calloutIds) => set({ selectedIds: nodeIds, selectedCalloutIds: calloutIds, calloutSelectedId: null, boundarySelectedId: null, relationSelectedId: null, summarySelectedId: null, editingId: null }),
 
     setText: (id, text) =>
@@ -387,8 +411,12 @@ export const useMapStore = create<MapState>((set, get) => {
           d.summaries = d.summaries.filter((s) => s.nodeIds.length > 0);
         }
         if (d.relations) {
-          // 端点はノードでも吹き出しでもよいので、現存する吹き出し参照は残す。
-          const ep = (nid: string) => alive(nid) || (d.callouts ?? []).some((c) => c.id === nid);
+          // 端点はノード/吹き出し/枠線(囲み)/要約 のいずれでもよいので、現存する参照は残す。
+          const ep = (nid: string) =>
+            alive(nid) ||
+            (d.callouts ?? []).some((c) => c.id === nid) ||
+            (d.boundaries ?? []).some((b) => b.id === nid) ||
+            (d.summaries ?? []).some((s) => s.id === nid);
           d.relations = d.relations.filter((r) => ep(r.from) && ep(r.to));
         }
         return focusId;
@@ -420,8 +448,12 @@ export const useMapStore = create<MapState>((set, get) => {
           d.summaries = d.summaries.filter((s) => s.nodeIds.length > 0);
         }
         if (d.relations) {
-          // calloutIds は上で d.callouts から除去済み。現存ノード/吹き出しを参照する関連線だけ残す。
-          const ep = (nid: string) => alive(nid) || (d.callouts ?? []).some((c) => c.id === nid);
+          // calloutIds は上で d.callouts から除去済み。現存ノード/吹き出し/枠線/要約を参照する関連線だけ残す。
+          const ep = (nid: string) =>
+            alive(nid) ||
+            (d.callouts ?? []).some((c) => c.id === nid) ||
+            (d.boundaries ?? []).some((b) => b.id === nid) ||
+            (d.summaries ?? []).some((s) => s.id === nid);
           d.relations = d.relations.filter((r) => ep(r.from) && ep(r.to));
         }
       });
@@ -756,6 +788,7 @@ export const useMapStore = create<MapState>((set, get) => {
     removeBoundary: (id) =>
       commit((d) => {
         d.boundaries = (d.boundaries ?? []).filter((b) => b.id !== id);
+        if (d.relations) d.relations = d.relations.filter((r) => r.from !== id && r.to !== id);
       }),
 
     updateBoundary: (id, patch) =>
@@ -827,6 +860,7 @@ export const useMapStore = create<MapState>((set, get) => {
     removeSummary: (id) =>
       commit((d) => {
         d.summaries = (d.summaries ?? []).filter((s) => s.id !== id);
+        if (d.relations) d.relations = d.relations.filter((r) => r.from !== id && r.to !== id);
       }),
     updateSummary: (id, patch) =>
       commit((d) => {

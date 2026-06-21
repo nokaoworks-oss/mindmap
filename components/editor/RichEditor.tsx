@@ -248,8 +248,10 @@ export default function RichEditor({ target, style, className, onTransient, onCo
         onExit?.();
       }}
       onKeyDown={(e) => {
-        // 空のとき Backspace/Delete → 対象ごと削除（クリック=編集UIでの単一ノード削除手段）
-        if ((e.key === "Backspace" || e.key === "Delete") && onDeleteEmpty && !composing.current) {
+        // 空のとき Backspace/Delete → 対象ごと削除（クリック=編集UIでの単一ノード削除手段）。
+        // ただしキー長押しのオートリピート(e.repeat)では削除しない。最後の1文字を消した勢いで
+        // ノードまで一気に消える誤操作を防ぎ、空の入力モードで止める（再度押し直せば削除）。
+        if ((e.key === "Backspace" || e.key === "Delete") && onDeleteEmpty && !composing.current && !e.repeat) {
           const cur = serialize();
           if (cur.text === "") { e.preventDefault(); onDeleteEmpty(); return; }
         }
