@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useMapStore } from "@/lib/store/mapStore";
 import { getRuns } from "@/lib/editor/runs";
+import { loadImageForAttach } from "@/lib/editor/image";
 import ColorPicker from "./ColorPicker";
 import type { MindDoc, MindNode, NodeStyle, CalloutShape } from "@/lib/editor/types";
 import { docRoots } from "@/lib/editor/types";
@@ -168,14 +169,9 @@ function CalloutEditor({ id }: { id: string }) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const src = String(reader.result);
-      const im = new Image();
-      im.onload = () => updateCallout(id, { image: { src, w: im.naturalWidth, h: im.naturalHeight } });
-      im.src = src;
-    };
-    reader.readAsDataURL(file);
+    void loadImageForAttach(file).then((image) => {
+      if (image) updateCallout(id, { image });
+    });
   };
   const CBTN = [
     { key: "B", k: "bold" as const, cls: "font-bold" },
@@ -369,14 +365,9 @@ export default function StylePanel() {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const src = String(reader.result);
-      const im = new Image();
-      im.onload = () => selectedIds.forEach((id) => setNodeImage(id, { src, w: im.naturalWidth, h: im.naturalHeight }));
-      im.src = src;
-    };
-    reader.readAsDataURL(file);
+    void loadImageForAttach(file).then((image) => {
+      if (image) selectedIds.forEach((id) => setNodeImage(id, image));
+    });
   };
 
   if (boundarySelectedId) return <BoundaryEditor id={boundarySelectedId} />;

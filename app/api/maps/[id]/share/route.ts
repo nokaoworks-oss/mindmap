@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient, createAdminClient } from "@/lib/supabase/server";
+import { requireUser } from "@/lib/api/auth";
 import { planFor, canShare } from "@/lib/plans";
 import { serverError } from "@/lib/api/limits";
 import { randomBytes } from "node:crypto";
@@ -27,11 +28,9 @@ async function getOwnedMap(supabase: Awaited<ReturnType<typeof createClient>>, i
 // POST: 公開トークンを発行（既存があれば返す）。body の canEdit で編集権限を初期設定。
 export async function POST(req: Request, { params }: Params) {
   const { id } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireUser();
+  if ("error" in auth) return auth.error;
+  const { user, supabase } = auth;
   if (!(await assertCanShare(supabase, user.id))) {
     return NextResponse.json({ error: "PLAN_LIMIT", message: "共有機能はProプラン限定です。" }, { status: 403 });
   }
@@ -67,11 +66,9 @@ export async function POST(req: Request, { params }: Params) {
 // PATCH: 編集権限フラグだけを切り替える（トークンは保持）。
 export async function PATCH(req: Request, { params }: Params) {
   const { id } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireUser();
+  if ("error" in auth) return auth.error;
+  const { user, supabase } = auth;
   if (!(await assertCanShare(supabase, user.id))) {
     return NextResponse.json({ error: "PLAN_LIMIT", message: "共有機能はProプラン限定です。" }, { status: 403 });
   }
@@ -96,11 +93,9 @@ export async function PATCH(req: Request, { params }: Params) {
 // 注: 解除はプラン制限の対象外（Pro→Free 降格後も既存の公開を取り消せるように）。
 export async function DELETE(_req: Request, { params }: Params) {
   const { id } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireUser();
+  if ("error" in auth) return auth.error;
+  const { supabase } = auth;
 
   const existing = await getOwnedMap(supabase, id);
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });

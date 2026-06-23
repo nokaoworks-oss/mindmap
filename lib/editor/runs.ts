@@ -30,7 +30,7 @@ function normalize(runs: TextRun[]): TextRun[] {
 }
 
 // text 全体を1つのプレーン run として返す（runs 未設定時の基準）
-export function runsFromText(text: string): TextRun[] {
+function runsFromText(text: string): TextRun[] {
   return text ? [{ text }] : [];
 }
 

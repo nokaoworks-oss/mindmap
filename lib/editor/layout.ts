@@ -108,7 +108,7 @@ export function wrapRuns(node: MindNode): RunSeg[][] {
 
 // Wrap node text into display lines: honors explicit \n, then breaks long lines at WRAP_WIDTH.
 // Works for CJK (break anywhere) and latin (prefer breaking at spaces).
-export function wrapNodeText(node: MindNode): string[] {
+function wrapNodeText(node: MindNode): string[] {
   const fontSize = node.style?.fontSize ?? 15;
   const fontWeight = node.style?.fontWeight ?? 400;
   const iconW = node.icon ? fontSize * 1.4 : 0;
@@ -212,7 +212,7 @@ export function measureNode(node: MindNode): NodeContent {
   return { width, height, imgW, imgH, lines, hasText, lineH, fontSize, fontWeight, cbW, textW, lineWidths };
 }
 
-export function estimateNodeSize(node: MindNode): { width: number; height: number } {
+function estimateNodeSize(node: MindNode): { width: number; height: number } {
   const c = measureNode(node);
   return { width: c.width, height: c.height };
 }

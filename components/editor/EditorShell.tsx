@@ -36,6 +36,12 @@ interface Saved {
   doc: unknown;
 }
 
+// 保存 API の失敗ステータスをユーザー向けメッセージに変換する。
+function saveErrorMessage(status: number): string {
+  if (status === 413) return "画像などでマップが大きすぎて保存できませんでした。画像を減らすか、小さいものに差し替えてください。";
+  return "保存に失敗しました。しばらくしてからもう一度お試しください。";
+}
+
 // 全体リコンサイル用（join 時・定期）。差分が漏れても idle 時にこれで整合を回復する。
 interface LivePayload {
   senderId: string;
@@ -108,6 +114,8 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
   // Ctrl+S での明示保存後に一瞬表示する「保存しました」トースト
   const [savedFlash, setSavedFlash] = useState(false);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 保存に失敗したときの通知（成功するまで表示し続け、無言のデータ損失を防ぐ）
+  const [saveError, setSaveError] = useState<string | null>(null);
   // 初期ドキュメントの読み込みが完了するまで canvas を描画しない（初期マップのちらつき防止）
   const [ready, setReady] = useState(false);
   // ms timestamp of our last PUT; treat any postgres_changes within ~3s of that as our own echo.
@@ -215,20 +223,22 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
         let thumbnail_url = "";
         try { thumbnail_url = generateThumbnailDataUri(state.doc as MindDoc); } catch {}
         lastSelfWriteAt.current = Date.now();
-        await fetch(`/api/public/${publicEdit.token}`, {
+        const res = await fetch(`/api/public/${publicEdit.token}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ title: state.title, doc: state.doc, thumbnail_url }),
         });
+        if (!res.ok) { setSaveError(saveErrorMessage(res.status)); return false; }
       } else if (mapId) {
         let thumbnail_url = "";
         try { thumbnail_url = generateThumbnailDataUri(state.doc as MindDoc); } catch {}
         lastSelfWriteAt.current = Date.now();
-        await fetch(`/api/maps/${mapId}`, {
+        const res = await fetch(`/api/maps/${mapId}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ title: state.title, doc: state.doc, thumbnail_url }),
         });
+        if (!res.ok) { setSaveError(saveErrorMessage(res.status)); return false; }
         if (Date.now() - lastVersionSnapshotAt.current >= VERSION_SNAPSHOT_INTERVAL_MS) {
           lastVersionSnapshotAt.current = Date.now();
           fetch(`/api/maps/${mapId}/versions`, {
@@ -240,10 +250,12 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
       } else {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({ title: state.title, doc: state.doc }));
       }
+      setSaveError(null);
       useMapStore.getState().markClean();
       return true;
     } catch {
       /* network/storage error — stay dirty, retry on next change */
+      setSaveError("保存に失敗しました。通信状況を確認してください。");
       return false;
     } finally {
       saving.current = false;
@@ -333,7 +345,6 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
         // 差分同期: 変更されたノード/オブジェクトだけを適用する（別箇所の同時編集を上書きしない）。
         const p = payload as LivePatchPayload;
         if (!p || p.senderId === senderId.current || !p.patch) return;
-        console.info("[live] recv patch from", p.senderId.slice(0, 8));
         applyingRemote.current = true;
         useMapStore.getState().applyRemotePatch(p.patch, p.title);
         baseline = applyDocPatch(baseline, p.patch); // baseline にも相手の変更を反映（echo 防止）
@@ -353,7 +364,6 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
           Array<{ focusId?: string | null; focusKind?: FocusKind; editing?: boolean; color?: string; name?: string }>
         >;
         const others = Object.entries(state).filter(([k]) => k !== senderId.current);
-        console.info(`[live] presence sync: ${others.length} other(s); total keys=${Object.keys(state).length}`);
         // 上限超過: このタブはリアルタイム同期から退出（編集自体は autosave 経由で継続可能）
         if (others.length >= MAX_LIVE_EDITORS) {
           setLiveFull(true);
@@ -399,8 +409,7 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
     // 認可エラーになりチャンネル全体を不安定化させていた）。整合は「差分＋スナップショット＋
     // 大容量時の DB ポーリング」で全ユーザー共通に取る。
 
-    channel.subscribe(async (status, err) => {
-      console.info(`[live] channel status: ${status}${err ? " err=" + err.message : ""} (publicEdit=${!!publicEdit})`);
+    channel.subscribe(async (status) => {
       subscribed = status === "SUBSCRIBED";
       if (subscribed) await channel.track(buildPresence());
     });
@@ -605,6 +614,13 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
       {liveFull && (
         <div className="pointer-events-none fixed bottom-3 left-1/2 z-50 -translate-x-1/2 rounded-full bg-amber-50 px-4 py-1.5 text-xs font-medium text-amber-700 shadow ring-1 ring-amber-200">
           同時編集が満員（{MAX_LIVE_EDITORS}人）のため、リアルタイム同期なしで編集しています。保存は通常どおり行われます。
+        </div>
+      )}
+
+      {/* 保存失敗: 成功するまで表示し続ける（自動保存はこの間も次の変更で再試行される） */}
+      {saveError && (
+        <div className="fixed bottom-3 left-1/2 z-50 max-w-[90vw] -translate-x-1/2 rounded-lg bg-red-50 px-4 py-2 text-xs font-medium text-red-700 shadow ring-1 ring-red-200">
+          {saveError}
         </div>
       )}
 

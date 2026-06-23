@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient, createAdminClient } from "@/lib/supabase/server";
+import { requireUser } from "@/lib/api/auth";
 import { planFor, canUseHistory } from "@/lib/plans";
 import { docSizeOk, serverError } from "@/lib/api/limits";
 
@@ -12,11 +13,9 @@ const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000; // also drop snapshots older than 3
 // GET: list versions (most recent first). RLS limits to owner.
 export async function GET(_req: Request, { params }: Params) {
   const { id } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireUser();
+  if ("error" in auth) return auth.error;
+  const { supabase } = auth;
 
   const { data, error } = await supabase
     .from("mindmap_versions")
@@ -33,11 +32,9 @@ export async function GET(_req: Request, { params }: Params) {
 // is a no-op and returns the latest existing version.
 export async function POST(req: Request, { params }: Params) {
   const { id } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireUser();
+  if ("error" in auth) return auth.error;
+  const { user, supabase } = auth;
 
   // バージョン履歴は Pro プラン限定。スナップショット作成をサーバー側で弾く。
   const { data: profile } = await supabase.from("profiles").select("plan").eq("id", user.id).maybeSingle();

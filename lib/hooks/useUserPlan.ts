@@ -47,8 +47,3 @@ export function useUserPlan(): Me {
   }, []);
   return me;
 }
-
-// Manually invalidate the cache (e.g. after a successful upgrade / downgrade).
-export function clearUserPlanCache() {
-  cache = null;
-}

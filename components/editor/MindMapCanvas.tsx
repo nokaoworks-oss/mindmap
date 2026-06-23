@@ -7,6 +7,7 @@ import { getTheme } from "@/lib/editor/themes";
 import type { MindNode, NodeStyle, TextRun } from "@/lib/editor/types";
 import { docRoots } from "@/lib/editor/types";
 import { getRuns } from "@/lib/editor/runs";
+import { loadImageForAttach } from "@/lib/editor/image";
 import type { RemoteFocus } from "./EditorShell";
 import RichEditor from "./RichEditor";
 
@@ -626,7 +627,9 @@ export default function MindMapCanvas({
         st.cancelLinking();
         return;
       }
-      if (e.key === "Delete" || e.key === "Backspace") {
+      // キー長押しのオートリピート(e.repeat)では削除しない。テキスト編集で最後の1文字を消した
+      // 勢いでノード→親ノードと連鎖削除される誤操作を防ぐ（単発の意図的な削除は従来どおり可能）。
+      if ((e.key === "Delete" || e.key === "Backspace") && !e.repeat) {
         if (st.boundarySelectedId) {
           e.preventDefault();
           removeBoundary(st.boundarySelectedId);
@@ -826,18 +829,11 @@ export default function MindMapCanvas({
         const nodeId = calloutId ? null : (st.editingId ?? st.selectedIds[st.selectedIds.length - 1] ?? null);
         if (file && (calloutId || nodeId)) {
           e.preventDefault();
-          const reader = new FileReader();
-          reader.onload = () => {
-            const src = String(reader.result);
-            const im = new Image();
-            im.onload = () => {
-              const image = { src, w: im.naturalWidth, h: im.naturalHeight };
-              if (calloutId) useMapStore.getState().updateCallout(calloutId, { image });
-              else useMapStore.getState().setNodeImage(nodeId!, image);
-            };
-            im.src = src;
-          };
-          reader.readAsDataURL(file);
+          void loadImageForAttach(file).then((image) => {
+            if (!image) return;
+            if (calloutId) useMapStore.getState().updateCallout(calloutId, { image });
+            else useMapStore.getState().setNodeImage(nodeId!, image);
+          });
         }
         return;
       }

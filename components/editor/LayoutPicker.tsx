@@ -46,8 +46,6 @@ export const LAYOUT_GROUPS: { group: string; items: { value: LayoutType; label: 
   },
 ];
 
-export const ALL_LAYOUTS = LAYOUT_GROUPS.flatMap((g) => g.items);
-
 const C = "#9ca3af";
 const N = "#6b7280";
 function box(x: number, y: number, w = 8, h = 6, fill = "#fff") {

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { requireUser } from "@/lib/api/auth";
 import { getStripe, priceIdForInterval, APP_URL, isStripeConfigured } from "@/lib/stripe/stripe";
 
 export async function POST(req: Request) {
@@ -10,11 +10,9 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => ({} as { interval?: string }));
   const interval: "month" | "year" = body?.interval === "year" ? "year" : "month";
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireUser();
+  if ("error" in auth) return auth.error;
+  const { user, supabase } = auth;
 
   const stripe = getStripe();
 

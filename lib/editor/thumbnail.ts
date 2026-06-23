@@ -17,7 +17,7 @@ function escapeXml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-export function generateThumbnailSvg(doc: MindDoc): string {
+function generateThumbnailSvg(doc: MindDoc): string {
   const theme = getTheme(doc.theme);
   const { nodes, edges, bounds } = layoutMindMap(doc);
   const bw = Math.max(1, bounds.maxX - bounds.minX);

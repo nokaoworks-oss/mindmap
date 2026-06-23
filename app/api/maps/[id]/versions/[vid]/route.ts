@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createClient, createAdminClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/server";
+import { requireUser } from "@/lib/api/auth";
 import { planFor, canUseHistory } from "@/lib/plans";
 import { serverError } from "@/lib/api/limits";
 
@@ -8,11 +9,9 @@ type Params = { params: Promise<{ id: string; vid: string }> };
 // GET: read a single version (returns its `doc`). Used by the restore-preview UI.
 export async function GET(_req: Request, { params }: Params) {
   const { vid } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireUser();
+  if ("error" in auth) return auth.error;
+  const { supabase } = auth;
 
   const { data, error } = await supabase
     .from("mindmap_versions")
@@ -29,11 +28,9 @@ export async function GET(_req: Request, { params }: Params) {
 // becomes undo-able from history.
 export async function POST(_req: Request, { params }: Params) {
   const { id, vid } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireUser();
+  if ("error" in auth) return auth.error;
+  const { user, supabase } = auth;
 
   // 復元も履歴機能の一部。Pro プラン限定。
   const { data: profile } = await supabase.from("profiles").select("plan").eq("id", user.id).maybeSingle();

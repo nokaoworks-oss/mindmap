@@ -1,16 +1,15 @@
 import { NextResponse } from "next/server";
-import { createClient, createAdminClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/server";
+import { requireUser } from "@/lib/api/auth";
 import { planFor, canCreateMap, canImport } from "@/lib/plans";
 import { docSizeOk, clampTitle, serverError } from "@/lib/api/limits";
 import { rateLimit, tooManyRequests } from "@/lib/api/ratelimit";
 
 // GET: list current user's maps
 export async function GET() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireUser();
+  if ("error" in auth) return auth.error;
+  const { user, supabase } = auth;
 
   const { data, error } = await supabase
     .from("mindmaps")
@@ -24,11 +23,9 @@ export async function GET() {
 
 // POST: create a new map (enforces plan limit server-side)
 export async function POST(req: Request) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireUser();
+  if ("error" in auth) return auth.error;
+  const { user, supabase } = auth;
 
   // 作成の乱発（直叩きでの上限探り等）を抑止する。
   if (!rateLimit(`create:${user.id}`, 30, 60_000)) return tooManyRequests();

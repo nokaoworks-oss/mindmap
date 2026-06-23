@@ -368,9 +368,6 @@ flowchart TD
 | POST | `/api/maps/[id]/versions` | 要 | スナップショット作成 | canUseHistory / 20分スロットル |
 | GET | `/api/maps/[id]/versions/[vid]` | 要 | 履歴の doc 取得 | RLS |
 | POST | `/api/maps/[id]/versions/[vid]` | 要 | 復元（現状を履歴化してから上書き） | canUseHistory |
-| GET | `/api/maps/[id]/comments` | 要 | コメント一覧（`?node=`） | RLS |
-| POST | `/api/maps/[id]/comments` | 要 | コメント追加 | RLS / 4000字 |
-| DELETE | `/api/maps/[id]/comments/[cid]` | 要 | コメント削除（投稿者） | RLS |
 | POST | `/api/maps/[id]/share` | 要 | 共有トークン発行 | canShare |
 | PATCH | `/api/maps/[id]/share` | 要 | 編集フラグ切替 | canShare |
 | DELETE | `/api/maps/[id]/share` | 要 | 共有解除 | — |

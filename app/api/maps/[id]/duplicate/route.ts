@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createClient, createAdminClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/server";
+import { requireUser } from "@/lib/api/auth";
 import { planFor, canCreateMap } from "@/lib/plans";
 import { serverError } from "@/lib/api/limits";
 
@@ -9,11 +10,9 @@ type Params = { params: Promise<{ id: string }> };
 // a fresh map, so a Free user with the cap full can't accumulate copies.
 export async function POST(_req: Request, { params }: Params) {
   const { id } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireUser();
+  if ("error" in auth) return auth.error;
+  const { user, supabase } = auth;
 
   // plan limit check
   const { data: profile } = await supabase.from("profiles").select("plan").eq("id", user.id).maybeSingle();

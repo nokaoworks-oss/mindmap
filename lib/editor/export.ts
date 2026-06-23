@@ -72,7 +72,7 @@ export function importJSON(file: File): Promise<MindDoc> {
 
 // Markdown 文字列 → MindDoc。見出し(#..)と箇条書き(-/*)を深さに応じてツリー化する。
 // 見出しレベル=#の数-1、箇条書き=直近の見出し深さ+1+インデント段。最初のノードを root に。
-export function parseMarkdown(md: string): MindDoc {
+function parseMarkdown(md: string): MindDoc {
   type Item = { depth: number; node: MindNode };
   const items: Item[] = [];
   let headingDepth = 0;
