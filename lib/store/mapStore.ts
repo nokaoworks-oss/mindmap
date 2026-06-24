@@ -2,12 +2,13 @@ import { create } from "zustand";
 import type { MindDoc, MindNode, NodeStyle, MindTheme, LayoutType, Callout, TextRun } from "@/lib/editor/types";
 import { createNode, createEmptyDoc, createId, docRoots } from "@/lib/editor/types";
 import { getRuns, remapRuns, applyStyle, type RichLike } from "@/lib/editor/runs";
+import { recompressDataUrl } from "@/lib/editor/image";
 import { getTheme, annotationColors } from "@/lib/editor/themes";
 import { applyDocPatch, type DocPatch } from "@/lib/editor/docPatch";
 
 // runs を反映（プレーンに戻ったら runs を削除して後方互換に保つ）。任意の {runs?} に適用可。
 function setRuns(node: { runs?: TextRun[] }, runs: TextRun[] | undefined) {
-  if (runs && runs.some((r) => r.bold || r.italic || r.underline || r.strike || r.color)) node.runs = runs;
+  if (runs && runs.some((r) => r.bold || r.italic || r.underline || r.strike || r.color || r.highlight)) node.runs = runs;
   else delete node.runs;
 }
 
@@ -57,6 +58,20 @@ function findIn(doc: MindDoc, id: string): FoundNode | null {
     if (f) return f;
   }
   return null;
+}
+
+// サブツリーをディープコピーし、全ノードに新しい id を振り直す（コピペ用）。
+// text/style/layout/offset/image/runs など id 以外のフィールドは完全に維持する。
+function cloneSubtreeNewIds(n: MindNode): MindNode {
+  return {
+    ...n,
+    id: createId(),
+    style: n.style ? { ...n.style } : undefined,
+    runs: n.runs ? n.runs.map((r) => ({ ...r })) : undefined,
+    image: n.image ? { ...n.image } : undefined,
+    offset: n.offset ? { ...n.offset } : undefined,
+    children: n.children.map(cloneSubtreeNewIds),
+  };
 }
 
 // true if `id` is `node` itself or somewhere in its subtree
@@ -112,6 +127,9 @@ interface MapState {
   commitRich: (id: string, text: string, runs: TextRun[]) => void;       // 確定(履歴あり)
   addChild: (parentId: string) => void;
   addSibling: (id: string) => void;
+  getNode: (id: string) => MindNode | null; // コピー用にサブツリーを取り出す
+  pasteNodeSubtree: (targetId: string, subtree: MindNode) => void; // サブツリーを target の子として貼り付け（新id）
+  compressImages: () => Promise<{ before: number; after: number; changed: number }>; // 既存埋め込み画像を一括圧縮（doc軽量化）
   navigateBack: (id: string) => void; // Shift+Tab: 直前の兄弟（無ければ親）へ選択を移す
   navigateDir: (id: string, dir: "up" | "down" | "left" | "right") => void; // 十字キー移動（該当なしは何もしない）
   pasteLines: (id: string, lines: string[]) => void;
@@ -333,6 +351,57 @@ export const useMapStore = create<MapState>((set, get) => {
         return sib.id;
       });
       if (newId) set({ editingId: newId }); // 追加ノードを編集モードに（そのまま名前入力＝IME可）
+    },
+
+    getNode: (id) => findIn(get().doc, id)?.node ?? null,
+
+    // コピーしたサブツリーを target ノードの子として貼り付ける。全ノードに新 id を振り直し、
+    // text/style/layout/offset/image/runs などはすべて維持する。貼り付けたノードを選択状態にする。
+    pasteNodeSubtree: (targetId, subtree) => {
+      commit((d) => {
+        const f = findIn(d, targetId);
+        if (!f) return;
+        f.node.collapsed = false;
+        const fresh = cloneSubtreeNewIds(subtree);
+        f.node.children.push(fresh);
+        return fresh.id; // commit が selectedIds に設定
+      });
+    },
+
+    // 既存の埋め込み base64 画像を一括で縮小・再エンコードして doc を軽量化する。
+    // 画像で 1MB 級に膨れた doc が Cloudflare Worker の CPU 上限超過(503)を起こすのを救済する。
+    // 圧縮はブラウザ側で実行（サーバ負荷ゼロ）。変化があった場合のみ1回の履歴として確定する。
+    compressImages: async () => {
+      const doc0 = get().doc;
+      const before = JSON.stringify(doc0).length;
+      const items: { id: string; src: string }[] = [];
+      const collect = (n: MindNode) => {
+        if (n.image?.src) items.push({ id: n.id, src: n.image.src });
+        n.children.forEach(collect);
+      };
+      docRoots(doc0).forEach(collect);
+      (doc0.callouts ?? []).forEach((c) => { if (c.image?.src) items.push({ id: c.id, src: c.image.src }); });
+
+      const updates = new Map<string, { src: string; w: number; h: number }>();
+      for (const it of items) {
+        const r = await recompressDataUrl(it.src);
+        if (r) updates.set(it.id, r);
+      }
+      if (updates.size === 0) return { before, after: before, changed: 0 };
+
+      commit((d) => {
+        const applyNode = (n: MindNode) => {
+          const u = updates.get(n.id);
+          if (u && n.image) n.image = { ...u, scale: n.image.scale };
+          n.children.forEach(applyNode);
+        };
+        docRoots(d).forEach(applyNode);
+        (d.callouts ?? []).forEach((c) => {
+          const u = updates.get(c.id);
+          if (u && c.image) c.image = { ...u, scale: c.image.scale };
+        });
+      });
+      return { before, after: JSON.stringify(get().doc).length, changed: updates.size };
     },
 
     // Shift+Tab のバック移動: ①直前の兄弟（=同列で親に近い側）へ。②兄弟が無ければ親へ。

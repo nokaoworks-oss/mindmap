@@ -13,7 +13,8 @@ function sameStyle(a: TextRun, b: TextRun): boolean {
     !!a.italic === !!b.italic &&
     !!a.underline === !!b.underline &&
     !!a.strike === !!b.strike &&
-    (a.color ?? "") === (b.color ?? "")
+    (a.color ?? "") === (b.color ?? "") &&
+    (a.highlight ?? "") === (b.highlight ?? "")
   );
 }
 
@@ -75,7 +76,7 @@ export function applyStyle(node: RichLike, start: number, end: number, patch: Pa
 export function remapRuns(oldRuns: TextRun[], oldText: string, newText: string): TextRun[] | undefined {
   if (oldText === newText) return oldRuns.length ? oldRuns : undefined;
   // 全 run がプレーンならスタイル情報は無い → runs 不要
-  const hasStyle = oldRuns.some((r) => r.bold || r.italic || r.underline || r.strike || r.color);
+  const hasStyle = oldRuns.some((r) => r.bold || r.italic || r.underline || r.strike || r.color || r.highlight);
   if (!hasStyle) return undefined;
 
   let p = 0;
@@ -102,5 +103,5 @@ export function remapRuns(oldRuns: TextRun[], oldText: string, newText: string):
   const mid: TextRun[] = midText ? [{ text: midText }] : []; // 挿入/置換領域はプレーン
   const result = normalize([...head, ...mid, ...tail]);
   // 全部プレーンに戻ったら runs 不要
-  return result.some((r) => r.bold || r.italic || r.underline || r.strike || r.color) ? result : undefined;
+  return result.some((r) => r.bold || r.italic || r.underline || r.strike || r.color || r.highlight) ? result : undefined;
 }

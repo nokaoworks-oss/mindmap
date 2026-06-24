@@ -28,6 +28,8 @@ function runsToHtml(runs: TextRun[]): string {
       if (deco) st.push(`text-decoration:${deco}`);
       const col = safeColor(r.color);
       if (col) st.push(`color:${col}`);
+      const hl = safeColor(r.highlight);
+      if (hl && hl !== "transparent") st.push(`background-color:${hl}`);
       // 改行は <br>（末尾でも表示される）。pre-wrap の \n は末尾で消えるため使わない。
       return `<span style="${st.join(";")}">${escapeHtml(r.text).replace(/\n/g, "<br>")}</span>`;
     })
@@ -56,6 +58,8 @@ function domToRuns(root: HTMLElement): { text: string; runs: TextRun[] } {
           underline: inherited.underline || cs.textDecorationLine?.includes("underline") || cs.textDecoration?.includes("underline") || tag === "U" || undefined,
           strike: inherited.strike || cs.textDecorationLine?.includes("line-through") || cs.textDecoration?.includes("line-through") || undefined,
           color: cs.color || inherited.color || undefined,
+          // インライン background-color のみ拾う（未設定の span は空文字＝拾わない）。
+          highlight: cs.backgroundColor || inherited.highlight || undefined,
         };
         // div など block 要素は改行扱い
         const isBlock = tag === "DIV" || tag === "P";

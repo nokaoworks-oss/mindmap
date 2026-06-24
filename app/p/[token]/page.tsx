@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import ReadOnlyMapView from "@/components/editor/ReadOnlyMapView";
 import EditorShell from "@/components/editor/EditorShell";
-import { createAdminClient } from "@/lib/supabase/server";
+import { createClient, createAdminClient } from "@/lib/supabase/server";
 import type { MindDoc } from "@/lib/editor/types";
 
 type PageProps = { params: Promise<{ token: string }> };
@@ -19,10 +19,19 @@ export default async function PublicMapPage({ params }: PageProps) {
   const supabase = createAdminClient();
   const { data: map, error } = await supabase
     .from("mindmaps")
-    .select("id, title, doc, updated_at, public_can_edit")
+    .select("id, title, doc, updated_at, public_can_edit, owner_id")
     .eq("public_token", token)
-    .maybeSingle<{ id: string; title: string; doc: MindDoc; updated_at: string; public_can_edit: boolean }>();
+    .maybeSingle<{ id: string; title: string; doc: MindDoc; updated_at: string; public_can_edit: boolean; owner_id: string }>();
   if (error || !map) notFound();
+
+  // ログイン中のユーザーが「他人の」共有マップを開いたら記録する（ダッシュボードの
+  // 「共有されたマップ」に表示するため）。匿名閲覧と、所有者本人のアクセスは記録しない。
+  const { data: { user } } = await (await createClient()).auth.getUser();
+  if (user && user.id !== map.owner_id) {
+    await supabase
+      .from("shared_access")
+      .upsert({ user_id: user.id, map_id: map.id, last_opened_at: new Date().toISOString() }, { onConflict: "user_id,map_id" });
+  }
 
   if (map.public_can_edit) {
     return (

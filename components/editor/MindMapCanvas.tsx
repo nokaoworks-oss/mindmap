@@ -11,6 +11,10 @@ import { loadImageForAttach } from "@/lib/editor/image";
 import type { RemoteFocus } from "./EditorShell";
 import RichEditor from "./RichEditor";
 
+// ノードのコピー&ペースト用のアプリ内クリップボード（サブツリーのスナップショット）。
+// system clipboard の copy イベントはノード選択時(DOM選択なし)に発火しないため、モジュール変数で保持する。
+let nodeClipboard: MindNode | null = null;
+
 interface Viewport {
   tx: number;
   ty: number;
@@ -612,6 +616,19 @@ export default function MindMapCanvas({
         useMapStore.getState().setRegionSelection(ids, calloutIds);
         return;
       }
+      // Ctrl+C: 選択ノードのサブツリーをアプリ内クリップボードへコピー（子・スタイル・レイアウトすべて維持）。
+      // 貼り付けは document の paste イベントで処理（選択ノードの子として挿入）。
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "c") {
+        if (typing) return; // テキスト選択中は通常のコピーに任せる
+        const s = useMapStore.getState();
+        if (s.editingId || s.calloutSelectedId) return;
+        const id = s.selectedIds[s.selectedIds.length - 1];
+        const node = id ? s.getNode(id) : null;
+        if (!node) return;
+        e.preventDefault();
+        nodeClipboard = JSON.parse(JSON.stringify(node)); // コピー時点のスナップショット
+        return;
+      }
       if (typing) return;
       // Shift+1 = Central Topic のみ展開 / Shift+N = 第(N-1)階層まで展開 / Shift+0 = 全展開。
       // 深さ (N-1) 以上を折りたたむ。Shift+数字は配列差で e.key が記号化するため e.code(DigitN) で判定。
@@ -822,6 +839,7 @@ export default function MindMapCanvas({
       const cd = e.clipboardData;
       if (!cd) return;
       // 画像はフォーカス状態に関わらずノード/吹き出しへ添付する（編集中の contentEditable へインライン挿入させない）
+      // 実際に画像がある場合を最優先（明示的な画像コピーを優先）。
       const imgItem = Array.from(cd.items).find((it) => it.type.startsWith("image/"));
       if (imgItem) {
         const file = imgItem.getAsFile();
@@ -837,6 +855,15 @@ export default function MindMapCanvas({
         }
         return;
       }
+      // アプリ内でコピーしたノード（サブツリー）の貼り付け。選択ノードの子として、新 id・全スタイル維持で挿入。
+      if (nodeClipboard && !inField && !st.editingId && !st.calloutSelectedId) {
+        const targetId = st.selectedIds[st.selectedIds.length - 1] ?? null;
+        if (targetId) {
+          e.preventDefault();
+          useMapStore.getState().pasteNodeSubtree(targetId, nodeClipboard);
+          return;
+        }
+      }
       // テキストはフィールド入力中ならブラウザ標準の貼り付けに任せる（改行・部分スタイル維持）
       if (inField || st.editingId) return;
       const targetId = st.selectedIds[st.selectedIds.length - 1] ?? null;
@@ -848,6 +875,16 @@ export default function MindMapCanvas({
     };
     document.addEventListener("paste", handler);
     return () => document.removeEventListener("paste", handler);
+  }, []);
+
+  // 実際のテキスト/要素コピー（DOM 選択あり）が起きたら、アプリ内ノードクリップボードをクリアする。
+  // これにより「直近にコピーしたもの」が優先され、ノードコピー後に別物をコピーすれば
+  // そちらが貼り付けられる（= 自然な recency）。ノードの Ctrl+C は DOM 選択が無く copy が
+  // 発火しないため、ここで誤ってクリアされることはない。
+  useEffect(() => {
+    const onCopy = () => { nodeClipboard = null; };
+    document.addEventListener("copy", onCopy);
+    return () => document.removeEventListener("copy", onCopy);
   }, []);
 
   return (
@@ -1017,11 +1054,20 @@ export default function MindMapCanvas({
                   const rlines = wrapRuns(n.node);
                   const line0CenterY = textCenterY - (rlines.length - 1) * st.fontSize * 0.7;
                   const sw = Math.max(1, st.fontSize / 14);
+                  // ハイライト(文字背景): run > ノード単位 の優先。transparent/未設定は描かない。
+                  const nodeHL = n.node.style?.highlight;
+                  const hlColor = (c?: string): string | null => { const h = c ?? nodeHL; return h && h !== "transparent" ? h : null; };
                   return rlines.map((segs, li) => {
                     const cy = line0CenterY + li * st.fontSize * 1.4;
                     let sx = textStartX + (li === 0 ? iconW : 0);
+                    let hx = textStartX + (li === 0 ? iconW : 0);
                     return (
                       <g key={`rl${li}`}>
+                        {/* ハイライト矩形はテキストより先に描いて背面に置く */}
+                        {segs.map((s, si) => {
+                          const x0 = hx; hx += s.w; const h = hlColor(s.highlight);
+                          return h ? <rect key={`h${si}`} x={x0} y={cy - st.fontSize * 0.62} width={s.w} height={st.fontSize * 1.24} fill={h} /> : null;
+                        })}
                         <text x={textStartX} y={cy} textAnchor="start" dominantBaseline="central" fontFamily={n.node.style?.fontFamily ?? fontFamily} fontSize={st.fontSize}>
                           {li === 0 && n.node.icon ? <tspan>{n.node.icon + " "}</tspan> : null}
                           {segs.map((s, si) => (
@@ -1046,6 +1092,17 @@ export default function MindMapCanvas({
                     );
                   });
                 })() : null}
+
+                {/* プレーン: ノード単位ハイライト（文字背景）。テキストより先に描いて背面へ。 */}
+                {editingId !== n.id && mc.hasText && !n.node.runs?.length && n.node.style?.highlight && n.node.style.highlight !== "transparent" && (() => {
+                  const textStartX = x + 16 + mc.cbW;
+                  const line0CenterY = textCenterY - (lines.length - 1) * st.fontSize * 0.7;
+                  return lines.map((_, i) => {
+                    const cy = line0CenterY + i * st.fontSize * 1.4;
+                    const w = mc.lineWidths[i] ?? mc.textW;
+                    return <rect key={`hl-${i}`} x={textStartX} y={cy - st.fontSize * 0.62} width={w} height={st.fontSize * 1.24} fill={n.node.style!.highlight} />;
+                  });
+                })()}
 
                 {/* プレーン(ノード単位スタイル)テキスト */}
                 {editingId !== n.id && mc.hasText && !n.node.runs?.length && (() => {
@@ -1417,6 +1474,8 @@ export default function MindMapCanvas({
                       segs.forEach((s, j) => {
                         const w = segW[j];
                         const col = s.r.color ?? "#1f2937";
+                        const hl = s.r.highlight;
+                        if (hl && hl !== "transparent") els.push(<rect key={`hl-${i}-${j}`} x={x} y={lineY - fs * 0.62} width={w} height={fs * 1.24} fill={hl} />);
                         els.push(
                           <text key={`t-${i}-${j}`} x={x} y={lineY} dominantBaseline="central" fontSize={fs} fill={col} fontFamily={fontFamily}
                             fontWeight={s.r.bold ? 700 : undefined} fontStyle={s.r.italic ? "italic" : undefined}

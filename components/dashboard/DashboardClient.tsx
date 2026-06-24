@@ -17,6 +17,16 @@ interface MapRow {
   public_token: string | null;
 }
 
+// 他人から共有されたマップ（自分は所有者でない）。開くときは /p/:token 経由。
+export interface SharedMap {
+  id: string;
+  title: string;
+  updated_at: string;
+  thumbnail_url: string | null;
+  public_token: string | null;
+  public_can_edit: boolean;
+}
+
 type SortKey = "updated_desc" | "updated_asc" | "created_desc" | "created_asc" | "title_asc" | "title_desc";
 
 const SORT_OPTIONS: { value: SortKey; label: string }[] = [
@@ -48,10 +58,12 @@ function sortMaps(maps: MapRow[], key: SortKey): MapRow[] {
 
 export default function DashboardClient({
   maps: initialMaps,
+  sharedMaps = [],
   userEmail,
   displayName,
 }: {
   maps: MapRow[];
+  sharedMaps?: SharedMap[];
   userEmail: string;
   displayName: string | null;
 }) {
@@ -420,6 +432,37 @@ export default function DashboardClient({
             </li>
           ))}
         </ul>
+      )}
+
+      {/* 他人から共有されたマップ（所有者でないため /p/:token で開く） */}
+      {sharedMaps.length > 0 && (
+        <div className="mt-10">
+          <h2 className="text-lg font-bold">共有されたマップ</h2>
+          <p className="mb-4 text-sm text-gray-500">他のユーザーから共有リンクで共有されたマップです。</p>
+          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {sharedMaps.map((m) => (
+              <li key={m.id} className="group relative rounded-lg border border-gray-200 bg-white p-3 hover:shadow">
+                <a href={`/p/${m.public_token}`} className="block">
+                  <div className="relative mb-3 flex h-28 items-center justify-center overflow-hidden rounded bg-gray-50">
+                    {m.thumbnail_url ? (
+                      <div
+                        className="h-full w-full bg-contain bg-center bg-no-repeat"
+                        style={{ backgroundImage: `url("${m.thumbnail_url}")` }}
+                      />
+                    ) : (
+                      <span className="text-xs text-gray-400">サムネイル未生成</span>
+                    )}
+                    <span className="absolute left-1.5 top-1.5 inline-flex items-center rounded-full bg-sky-600/90 px-2 py-0.5 text-[10px] font-medium text-white">
+                      {m.public_can_edit ? "編集可" : "閲覧のみ"}
+                    </span>
+                  </div>
+                  <div className="truncate px-1 font-medium">{m.title}</div>
+                  <div className="px-1 text-xs text-gray-400">{new Date(m.updated_at).toLocaleString("ja-JP")}</div>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   );

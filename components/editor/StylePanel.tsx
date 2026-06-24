@@ -165,6 +165,15 @@ function CalloutEditor({ id }: { id: string }) {
     if (selC) applyRunStyle(id, selC.start, selC.end, { color: col });
     else applyRunStyle(id, 0, c.text.length, { color: col });
   };
+  const highlightAt = (): string => {
+    const runs = getRuns(c); const pos = selC ? selC.start : 0; let p = 0;
+    for (const r of runs) { if (pos < p + r.text.length) return r.highlight ?? "transparent"; p += r.text.length; }
+    return "transparent";
+  };
+  const applyHighlight = (col: string) => {
+    if (selC) applyRunStyle(id, selC.start, selC.end, { highlight: col });
+    else applyRunStyle(id, 0, c.text.length, { highlight: col });
+  };
   const onPickImage = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -199,6 +208,7 @@ function CalloutEditor({ id }: { id: string }) {
           </button>
         ))}
         <ColorPicker value={colorAt()} onChange={applyTextColor} trigger="A" title="文字色" noFill />
+        <ColorPicker value={highlightAt()} onChange={applyHighlight} trigger={<span className="rounded-sm px-0.5" style={{ background: "#fde68a" }}>A</span>} title="ハイライト" noFill />
       </div>
 
       {/* ===== 線 ===== */}
@@ -394,6 +404,7 @@ export default function StylePanel() {
   const st = node.style ?? {};
   const bg = st.background ?? base.background ?? "#ffffff";
   const color = st.color ?? base.color ?? "#1f2937";
+  const highlight = st.highlight ?? "transparent";
   const lineColor = st.lineColor ?? theme.linkColor ?? "#9ca3af";
   const fontSize = st.fontSize ?? base.fontSize ?? 15;
   const shape = st.shape ?? base.shape ?? "rounded";
@@ -467,6 +478,7 @@ export default function StylePanel() {
           </button>
         ))}
         <ColorPicker value={color} onChange={(v) => (sel ? applyRunStyle(editingId!, sel.start, sel.end, { color: v }) : apply({ color: v }))} trigger="A" title="文字色" noFill />
+        <ColorPicker value={highlight} onChange={(v) => (sel ? applyRunStyle(editingId!, sel.start, sel.end, { highlight: v }) : apply({ highlight: v }))} trigger={<span className="rounded-sm px-0.5" style={{ background: "#fde68a" }}>A</span>} title="ハイライト" noFill />
       </div>
 
       {/* ===== 線 ===== */}

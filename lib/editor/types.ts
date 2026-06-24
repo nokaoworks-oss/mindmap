@@ -1,5 +1,6 @@
 export interface NodeStyle {
   color?: string;        // text color
+  highlight?: string;    // text highlight (background behind the text)
   background?: string;   // node fill
   border?: string;       // border color
   lineColor?: string;    // color of the connector line coming into this node
@@ -21,6 +22,7 @@ export interface TextRun {
   underline?: boolean;
   strike?: boolean;
   color?: string;
+  highlight?: string;   // 文字のハイライト（背景）。文字色と同じパレットから選ぶ。
 }
 
 export interface MindNode {

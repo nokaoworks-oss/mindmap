@@ -87,3 +87,33 @@ export async function loadImageForAttach(file: File): Promise<AttachedImage | nu
     return { src: dataUrl, w, h };
   }
 }
+
+// 既に doc に埋め込まれている base64 画像を縮小・再エンコードする（肥大マップの復旧用）。
+// 縮小も再エンコードも不要（既に十分小さい/非ラスタ/結果が大きくなる）なら null を返す。
+export async function recompressDataUrl(src: string): Promise<AttachedImage | null> {
+  const m = /^data:(image\/[a-z0-9.+-]+)[;,]/i.exec(src);
+  const type = (m?.[1] ?? "").toLowerCase();
+  if (!RECOMPRESSABLE.has(type)) return null; // gif/svg や data URI 以外は触らない
+  // 既に十分小さく、縮小も不要なら何もしない。
+  const img = await loadImage(src);
+  if (!img) return null;
+  const w = img.naturalWidth, h = img.naturalHeight;
+  const longEdge = Math.max(w, h);
+  if (src.length <= SKIP_RECOMPRESS_BYTES && longEdge <= MAX_DIM) return null;
+  const scale = Math.min(1, MAX_DIM / longEdge);
+  const tw = Math.max(1, Math.round(w * scale));
+  const th = Math.max(1, Math.round(h * scale));
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = tw;
+    canvas.height = th;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, tw, th);
+    const encoded = encode(canvas, type);
+    if (encoded && encoded.length < src.length) return { src: encoded, w: tw, h: th };
+    return null;
+  } catch {
+    return null;
+  }
+}

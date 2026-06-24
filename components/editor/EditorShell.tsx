@@ -30,6 +30,10 @@ const LARGE_DOC_POLL_MS = 15_000;
 const MAX_LIVE_EDITORS = 100;
 // 同一ブラウザで同時に開けるエディタタブ数の上限。
 const MAX_EDITOR_TABS = 3;
+// この閾値を超える doc を読み込んだら、埋め込み画像を自動圧縮して軽量化する。
+// 画像で 1MB 級に膨れた doc は Cloudflare Worker(無料)の CPU 上限を超えて保存/読込が 503 になるため、
+// ユーザー操作なしで自動的に縮小する。圧縮はブラウザ側で実行（サーバ負荷ゼロ）。
+const AUTO_COMPRESS_DOC_BYTES = 400_000;
 
 interface Saved {
   title: string;
@@ -171,12 +175,21 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
     }
     // ドキュメント確定後に canvas を出す（初期マップが一瞬見える現象を防ぐ）
     const markReady = () => setReady(true);
+    // 巨大 doc（主に未圧縮の埋め込み画像）を読み込んだら、ユーザー操作なしで自動圧縮する。
+    // 圧縮は commit → dirty になり、後続のオートセーブが軽くなった doc を保存する。
+    const autoCompressIfHeavy = () => {
+      let size = 0;
+      try { size = JSON.stringify(useMapStore.getState().doc).length; } catch { return; }
+      if (size < AUTO_COMPRESS_DOC_BYTES) return;
+      void useMapStore.getState().compressImages().catch(() => {});
+    };
     if (publicEdit) {
       useMapStore.setState({ cloudMapId: publicEdit.mapId });
       useMapStore.getState().setDoc(publicEdit.initialDoc, true);
       useMapStore.setState({ title: publicEdit.initialTitle });
       useMapStore.getState().markClean();
       markReady();
+      autoCompressIfHeavy();
       return;
     }
     const id = new URLSearchParams(window.location.search).get("id");
@@ -191,6 +204,7 @@ export default function EditorShell({ publicEdit }: EditorShellProps = {}) {
             useMapStore.getState().setDoc(map.doc, true);
             useMapStore.setState({ title: map.title });
             useMapStore.getState().markClean();
+            autoCompressIfHeavy();
           }
         })
         .catch(() => {})
