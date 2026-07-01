@@ -1182,8 +1182,8 @@ export default function MindMapCanvas({
                 })() : null}
 
                 {n.node.children.length > 0 ? (() => {
-                  const tcx = n.toggleAtBottom ? n.x : n.x + n.width / 2 + 10;
-                  const tcy = n.toggleAtBottom ? n.y + n.height / 2 + 10 : n.y;
+                  const tcx = n.x + n.togglePos.dx;
+                  const tcy = n.y + n.togglePos.dy;
                   return (
                     <g onPointerDown={(e) => { e.stopPropagation(); toggleCollapse(n.id); }} style={{ cursor: "pointer" }}>
                       <circle cx={tcx} cy={tcy} r={8} fill="#ffffff" stroke={st.border} strokeWidth={1.5} />
@@ -1197,7 +1197,7 @@ export default function MindMapCanvas({
                 {/* 単一選択（クリックで編集状態）に「子を追加」する青い + ボタン。編集中も表示する。 */}
                 {selected && selectedIds.length === 1 ? (() => {
                   // 折りたたみトグルが右にある場合はその外側に置く
-                  const hasRightToggle = n.node.children.length > 0 && !n.toggleAtBottom;
+                  const hasRightToggle = n.node.children.length > 0 && n.togglePos.dy === 0 && n.togglePos.dx > 0;
                   const ax = n.x + n.width / 2 + (hasRightToggle ? 30 : 14);
                   const ay = n.y;
                   return (

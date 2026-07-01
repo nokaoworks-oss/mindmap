@@ -12,7 +12,9 @@ export interface LaidOutNode {
   height: number;
   branchIndex: number; // top-level branch this node belongs to (-1 for root)
   hasHiddenChildren: boolean;
-  toggleAtBottom: boolean; // collapse toggle position depends on this node's own layout
+  // 折りたたみトグル(子数の〇)の位置。ノード中心からのオフセットで、レイアウトごとに
+  // 「子ノードの線が出る場所」に一致させる。
+  togglePos: { dx: number; dy: number };
 }
 
 export interface LaidOutEdge {
@@ -225,7 +227,7 @@ interface Placed {
   width: number;
   height: number;
   branchIndex: number;
-  toggleAtBottom: boolean;
+  togglePos: { dx: number; dy: number };
 }
 
 type PlacedMap = Map<string, Placed>;
@@ -252,9 +254,36 @@ function orientationOf(type: LayoutType): Orientation {
   }
 }
 
-function toggleBottomFor(type: LayoutType): boolean {
-  return type === "org" || type === "org-up" || type === "org-both"
-    || type === "tree-down" || type === "timeline-down" || type === "timeline-up";
+const TOGGLE_GAP = 10; // ノード端からトグル〇までの余白
+
+// レイアウトごとに、子ノードへの線が親から出る場所（=トグル〇の位置）を
+// ノード中心からのオフセットで返す。connector() の出射点と一致させる。
+function toggleAnchorFor(type: LayoutType, w: number, h: number): { dx: number; dy: number } {
+  switch (type) {
+    // 縦: 子は下側（線は下端から出る）— 組織図/下ツリー/下タイムライン
+    case "org":
+    case "org-both":
+    case "tree-down":
+    case "tree-both":
+    case "timeline-down":
+      return { dx: 0, dy: h / 2 + TOGGLE_GAP };
+    // 縦: 子は上側（線は上端から出る）
+    case "org-up":
+    case "timeline-up":
+      return { dx: 0, dy: -(h / 2 + TOGGLE_GAP) };
+    // 横インデントツリー: 線は下端から、spine は親の near 端(+TREE_SPINE_OFFSET)に落ちる
+    case "tree-right":
+      return { dx: -(w / 2 - TREE_SPINE_OFFSET), dy: h / 2 + TOGGLE_GAP };
+    case "tree-left":
+      return { dx: w / 2 - TREE_SPINE_OFFSET, dy: h / 2 + TOGGLE_GAP };
+    // 横: 子は左側（線は左端から出る）
+    case "map-left":
+    case "timeline-left":
+      return { dx: -(w / 2 + TOGGLE_GAP), dy: 0 };
+    // 横: 子は右側（線は右端から出る）— map-right/map-both/timeline/fishbone/snake/table/既定
+    default:
+      return { dx: w / 2 + TOGGLE_GAP, dy: 0 };
+  }
 }
 
 type ConnStyle = "curve" | "elbow-v" | "elbow-h" | "bus-v" | "line";
@@ -326,7 +355,7 @@ function placeRoot(placed: PlacedMap, rootData: MindNode, depth: number, branchI
     width: rootSize.width,
     height: rootSize.height,
     branchIndex,
-    toggleAtBottom: toggleBottomFor(type),
+    togglePos: toggleAnchorFor(type, rootSize.width, rootSize.height),
   });
   return rootSize;
 }
@@ -714,7 +743,7 @@ function layoutTable(rootData: MindNode, depth: number, branchIndex: number, ver
       width: xExtent,
       height: yExtent,
       branchIndex: c.col === 0 ? -1 : c.bi,
-      toggleAtBottom: false,
+      togglePos: toggleAnchorFor(vertical ? "table-v" : "table-h", xExtent, yExtent),
     });
   }
   // recenter so the table is centered around (0,0) like other layouts
@@ -903,8 +932,8 @@ export function previewConnectorPath(
   const effType = effectiveLayoutType(doc, parent.node.id);
   const style = connStyleOf(effType);
   const treeDir: 1 | -1 | undefined = effType === "tree-right" ? 1 : effType === "tree-left" ? -1 : undefined;
-  const p: Placed = { node: parent.node, x: parent.x, y: parent.y, depth: parent.depth, width: parent.width, height: parent.height, branchIndex: parent.branchIndex, toggleAtBottom: parent.toggleAtBottom };
-  const c: Placed = { node: parent.node, x: to.x, y: to.y, depth: parent.depth + 1, width: to.width, height: to.height, branchIndex: 0, toggleAtBottom: false };
+  const p: Placed = { node: parent.node, x: parent.x, y: parent.y, depth: parent.depth, width: parent.width, height: parent.height, branchIndex: parent.branchIndex, togglePos: parent.togglePos };
+  const c: Placed = { node: parent.node, x: to.x, y: to.y, depth: parent.depth + 1, width: to.width, height: to.height, branchIndex: 0, togglePos: { dx: 0, dy: 0 } };
   return connector(p, c, style, sharp, style === "elbow-v", treeDir);
 }
 
@@ -1053,7 +1082,7 @@ export function layoutMindMap(doc: MindDoc): LayoutResult {
       height: p.height,
       branchIndex: p.branchIndex,
       hasHiddenChildren: !!p.node.collapsed && p.node.children.length > 0,
-      toggleAtBottom: p.toggleAtBottom,
+      togglePos: p.togglePos,
     });
   });
 
