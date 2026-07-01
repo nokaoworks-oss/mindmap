@@ -255,6 +255,7 @@ function orientationOf(type: LayoutType): Orientation {
 }
 
 const TOGGLE_GAP = 8; // ノード端からトグル〇の中心までの距離 = 〇の半径(8)。縁にぴったり接する（隙間ゼロ）
+const TOGGLE_RADIUS = 8; // トグル〇の半径（MindMapCanvas の r={8} と一致）。端からの総はみ出し = TOGGLE_GAP + TOGGLE_RADIUS
 
 // レイアウトごとに、子ノードへの線が親から出る場所（=トグル〇の位置）を
 // ノード中心からのオフセットで返す。connector() の出射点と一致させる。
@@ -405,18 +406,30 @@ function layoutDirectional(
   const firstChildKey = firstChildId ? nodeBoundaryKey.get(firstChildId) : undefined;
   const firstChildBoundaried = !!firstChildKey;
   const firstChildLabeled = firstChildKey ? firstChildKey.split(",").some((id) => boundaryLabeled.has(id)) : false;
-  const gaps = childLayouts.map((_, i) => {
-    if (i + 1 >= idSets.length) return slotGap;
-    const a = idSets[i], b = idSets[i + 1];
-    if (sameSet(a, b)) return slotGap;
-    // この隙間に張り出す枠線の数（両側が別々の枠なら 2、片側だけなら 1）
-    const frames = (a.size ? 1 : 0) + (b.size ? 1 : 0);
-    // orient h(縦積み)では、下側(b)で新たに始まる枠がラベル付きなら、上に伸びるラベル分を確保
-    let labelExtra = 0;
-    if (orient === "h") {
-      for (const bid of b) if (!a.has(bid) && boundaryLabeled.has(bid)) labelExtra = BOUNDARY_LABEL_H;
+  const gaps = childLayouts.map(({ child, bounds, cs }, i) => {
+    // 基本の隙間（枠線クリアランス込み）
+    let base = slotGap;
+    if (i + 1 < idSets.length) {
+      const a = idSets[i], b = idSets[i + 1];
+      if (!sameSet(a, b)) {
+        // この隙間に張り出す枠線の数（両側が別々の枠なら 2、片側だけなら 1）
+        const frames = (a.size ? 1 : 0) + (b.size ? 1 : 0);
+        // orient h(縦積み)では、下側(b)で新たに始まる枠がラベル付きなら、上に伸びるラベル分を確保
+        let labelExtra = 0;
+        if (orient === "h") {
+          for (const bid of b) if (!a.has(bid) && boundaryLabeled.has(bid)) labelExtra = BOUNDARY_LABEL_H;
+        }
+        base = frames * BOUNDARY_PAD + EDGE_CLEAR + labelExtra;
+      }
     }
-    return frames * BOUNDARY_PAD + EDGE_CLEAR + labelExtra;
+    // 横ツリー(縦積み)では、子ありノードの下辺に子数トグル〇が出る。畳むと〇が下辺から
+    // (TOGGLE_GAP+半径) はみ出し、直下の兄弟に被る。はみ出す分だけこのノードの下の隙間を広げる。
+    // 展開中は子が下に伸びて bounds.maxY が十分下にあるため overhang=0 となり広がらない。
+    if (horizTree && child.children.length > 0) {
+      const overhang = cs.height / 2 + TOGGLE_GAP + TOGGLE_RADIUS - bounds.maxY;
+      if (overhang > 0) base = Math.max(base, overhang + EDGE_CLEAR);
+    }
+    return base;
   });
   const totalCross = crossExtents.reduce((a, b) => a + b, 0) + gaps.slice(0, -1).reduce((a, b) => a + b, 0);
   // "start": stack the children block starting at the parent's NEAR edge (bottom edge for a
