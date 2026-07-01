@@ -254,7 +254,7 @@ function orientationOf(type: LayoutType): Orientation {
   }
 }
 
-const TOGGLE_GAP = 10; // ノード端からトグル〇までの余白
+const TOGGLE_GAP = 8; // ノード端からトグル〇の中心までの距離 = 〇の半径(8)。縁にぴったり接する（隙間ゼロ）
 
 // レイアウトごとに、子ノードへの線が親から出る場所（=トグル〇の位置）を
 // ノード中心からのオフセットで返す。connector() の出射点と一致させる。
