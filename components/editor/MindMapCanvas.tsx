@@ -1590,7 +1590,7 @@ export default function MindMapCanvas({
           onTransient={(text, runs) => setRichTransient(editingNode.id, text, runs)}
           onCommit={(text, runs) => commitRich(editingNode.id, text, runs)}
           onSelectionChange={setEditingSel}
-          onEnter={() => addSibling(editingNode.id)}
+          onEnter={() => useMapStore.getState().stopEditing()}
           onTab={() => addChild(editingNode.id)}
           onShiftTab={() => useMapStore.getState().navigateBack(editingNode.id)}
           onExit={() => useMapStore.getState().stopEditing()}
