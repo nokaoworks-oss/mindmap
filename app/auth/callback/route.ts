@@ -18,7 +18,11 @@ export async function GET(request: Request) {
   // リンクを開いても認証が成立する。
   if (token_hash && type) {
     const { error } = await supabase.auth.verifyOtp({ type, token_hash });
-    if (!error) return NextResponse.redirect(`${origin}${next}`);
+    if (!error) {
+      // メールアドレス変更の確認完了時は、設定画面で「変更しました」を表示する。
+      const dest = type === "email_change" ? "/settings?changed=email" : next;
+      return NextResponse.redirect(`${origin}${dest}`);
+    }
     return NextResponse.redirect(`${origin}/login?error=auth`);
   }
 

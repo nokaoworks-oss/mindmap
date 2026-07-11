@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -36,6 +36,17 @@ export default function SettingsClient({
   hasCustomer,
 }: Props) {
   const router = useRouter();
+
+  // メール変更の確認完了で /settings?changed=email に戻ってきたら通知を出す。
+  const [changedBanner, setChangedBanner] = useState(false);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("changed") === "email") {
+      setChangedBanner(true);
+      // クエリを消して、リロードで再表示されないようにする。
+      window.history.replaceState(null, "", "/settings");
+    }
+  }, []);
 
   // --- 表示名 ---
   const [name, setName] = useState(displayName);
@@ -84,7 +95,7 @@ export default function SettingsClient({
       if (error) throw error;
       setEmailMsg({
         kind: "ok",
-        text: "確認メールを送信しました。新しいメールアドレス宛のリンクを開くと変更が完了します。",
+        text: "確認メールを送信しました。新しいアドレスと現在のアドレスの両方に届くメールのリンクを、それぞれ開くと変更が完了します。",
       });
     } catch (err) {
       setEmailMsg({ kind: "err", text: err instanceof Error ? err.message : "更新に失敗しました" });
@@ -165,6 +176,12 @@ export default function SettingsClient({
         </Link>
       </div>
 
+      {changedBanner && (
+        <div className="mb-5 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
+          メールアドレスを変更しました。次回から新しいメールアドレスでログインしてください。
+        </div>
+      )}
+
       <div className="space-y-5">
         {/* 表示名 */}
         <section className={cardCls}>
@@ -204,7 +221,8 @@ export default function SettingsClient({
             </button>
           </form>
           <p className="mt-2 text-xs text-gray-400">
-            ※ 変更には新しいアドレス宛の確認メールのリンクを、登録時と同じブラウザで開く必要があります。
+            ※ セキュリティのため、確認メールが<span className="font-medium text-gray-500">新しいアドレスと現在のアドレスの両方</span>に届きます。
+            <span className="font-medium text-gray-500">両方のリンクを開く</span>と変更が完了します（現在のアドレスへの確認は、本人以外による不正な変更を防ぐためです）。
           </p>
           <Notice msg={emailMsg} />
         </section>
