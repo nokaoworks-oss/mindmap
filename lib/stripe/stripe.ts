@@ -6,7 +6,9 @@ export function getStripe(): Stripe {
   if (!_stripe) {
     const key = process.env.STRIPE_SECRET_KEY;
     if (!key) throw new Error("STRIPE_SECRET_KEY is not configured");
-    _stripe = new Stripe(key);
+    // Cloudflare Workers には Node の http モジュールが無いため、Fetch ベースの
+    // HTTP クライアントを明示指定する（未指定だと checkout 等の API 呼び出しが固まる）。
+    _stripe = new Stripe(key, { httpClient: Stripe.createFetchHttpClient() });
   }
   return _stripe;
 }
