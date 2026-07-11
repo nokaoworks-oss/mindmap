@@ -33,6 +33,9 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 !.env.local.example
+!.env.selfhost.example
+# クラウド本番の公開設定のみコミット（NEXT_PUBLIC の焼き込みをCI変数に依存させないため）
+!.env.production
 
 # vercel
 .vercel
