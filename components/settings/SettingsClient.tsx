@@ -102,8 +102,8 @@ export default function SettingsClient({
   const savePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPwMsg(null);
-    if (pw.length < 6) {
-      setPwMsg({ kind: "err", text: "パスワードは6文字以上で入力してください。" });
+    if (pw.length < 8) {
+      setPwMsg({ kind: "err", text: "パスワードは8文字以上で入力してください。" });
       return;
     }
     if (pw !== pw2) {
@@ -218,15 +218,15 @@ export default function SettingsClient({
               type="password"
               value={pw}
               onChange={(e) => setPw(e.target.value)}
-              minLength={6}
-              placeholder="新しいパスワード（6文字以上）"
+              minLength={8}
+              placeholder="新しいパスワード（8文字以上）"
               className={inputCls}
             />
             <input
               type="password"
               value={pw2}
               onChange={(e) => setPw2(e.target.value)}
-              minLength={6}
+              minLength={8}
               placeholder="新しいパスワード（確認）"
               className={inputCls}
             />
