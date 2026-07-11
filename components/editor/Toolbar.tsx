@@ -132,7 +132,7 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
         className="rounded px-1 font-semibold text-gray-800 hover:bg-gray-100 hover:text-blue-600"
         title="ダッシュボードに戻る（ファイル切り替え）"
       >
-        Mindmap
+        DepsMind
       </Link>
       <input
         value={title}

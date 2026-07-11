@@ -3,7 +3,7 @@ import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
 import { planFor } from "@/lib/plans";
 import SettingsClient from "@/components/settings/SettingsClient";
 
-export const metadata = { title: "アカウント設定 — Mindmap" };
+export const metadata = { title: "アカウント設定 — DepsMind" };
 
 export default async function SettingsPage() {
   if (!isSupabaseConfigured()) redirect("/login");

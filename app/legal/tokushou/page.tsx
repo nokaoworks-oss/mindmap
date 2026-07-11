@@ -1,6 +1,6 @@
 import LegalShell from "@/components/layout/LegalShell";
 
-export const metadata = { title: "特定商取引法に基づく表記 — Mindmap" };
+export const metadata = { title: "特定商取引法に基づく表記 — DepsMind" };
 
 // 個人事業として運営する想定。特商法では、消費者からの請求に応じて遅滞なく開示することを条件に、
 // 広告上で氏名・住所・電話番号の表示を省略できる（個人がネット販売する際に広く用いられる方式）。

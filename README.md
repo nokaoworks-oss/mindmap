@@ -1,4 +1,4 @@
-# Mindmap
+# DepsMind
 
 ブラウザで動くマインドマップ SaaS。リアルタイム共同編集・公開リンク共有・バージョン履歴・
 PNG / PDF / JSON / Markdown 入出力に対応。

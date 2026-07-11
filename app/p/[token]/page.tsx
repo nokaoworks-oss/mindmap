@@ -50,7 +50,7 @@ export default async function PublicMapPage({ params }: PageProps) {
     <div className="flex h-screen flex-col">
       <header className="flex items-center justify-between border-b border-gray-200 bg-white px-4 py-2">
         <div className="flex items-center gap-2">
-          <span className="font-semibold text-gray-800">Mindmap</span>
+          <span className="font-semibold text-gray-800">DepsMind</span>
           <span className="text-sm text-gray-500">{map.title}</span>
         </div>
         <span className="text-xs text-gray-400">閲覧専用</span>

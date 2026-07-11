@@ -1,6 +1,6 @@
 import LegalShell from "@/components/layout/LegalShell";
 
-export const metadata = { title: "セキュリティ — Mindmap" };
+export const metadata = { title: "セキュリティ — DepsMind" };
 
 // Compliance posture statement (Step 1). Benefit-oriented and deliberately free of
 // implementation detail (specific header names, mechanisms, infra/vendor names) so

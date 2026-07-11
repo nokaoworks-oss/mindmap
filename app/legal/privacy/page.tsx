@@ -1,6 +1,6 @@
 import LegalShell from "@/components/layout/LegalShell";
 
-export const metadata = { title: "プライバシーポリシー — Mindmap" };
+export const metadata = { title: "プライバシーポリシー — DepsMind" };
 
 export default function PrivacyPage() {
   return (
@@ -8,7 +8,7 @@ export default function PrivacyPage() {
       <p className="text-xs text-gray-400">最終更新日: 2026-06-20</p>
 
       <p>
-        本サービス「Mindmap」を運営する事業者（以下「当方」といいます。）は、個人情報保護の重要性を認識し、
+        本サービス「DepsMind」を運営する事業者（以下「当方」といいます。）は、個人情報保護の重要性を認識し、
         本サービスの提供にあたり、<strong>取り扱う個人情報を必要最小限にとどめる</strong>方針のもとで、以下のとおり
         プライバシーポリシーを定めます。とくに、クレジットカード情報は当方では保持しません。
       </p>

@@ -48,8 +48,8 @@ export default function Landing() {
       <header className="sticky top-0 z-20 border-b border-[#Eceadf]/80 bg-[#FAF9F5]/85 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
           <span className="flex items-center gap-2 font-bold tracking-tight">
-            <span className="grid h-7 w-7 place-items-center rounded-lg bg-[#D97757] text-sm text-white">M</span>
-            Mindmap
+            <span className="grid h-7 w-7 place-items-center rounded-lg bg-[#D97757] text-sm text-white">D</span>
+            DepsMind
           </span>
           <nav className="flex items-center gap-1 text-sm sm:gap-2">
             <Link href="/pricing" className="rounded-lg px-3 py-2 text-[#55534B] hover:bg-[#F0EEE6]">料金</Link>
@@ -151,7 +151,7 @@ export default function Landing() {
           </h3>
           <p className="mx-auto mt-5 max-w-xl leading-relaxed text-[#C9C6BB]">
             全体像を見せて、必要な枝だけを開く。聞き手は迷わず、話し手は抜けなく。
-            Mindmap は、複雑な話をまっすぐ伝えるための地図になります。
+            DepsMind は、複雑な話をまっすぐ伝えるための地図になります。
           </p>
           <Link
             href="/login"
@@ -381,8 +381,8 @@ export default function Landing() {
       <footer className="border-t border-[#ECE9DE]">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-6 py-8 text-sm text-[#8B897F] sm:flex-row">
           <span className="flex items-center gap-2 font-semibold text-[#55534B]">
-            <span className="grid h-5 w-5 place-items-center rounded-md bg-[#D97757] text-xs text-white">M</span>
-            Mindmap
+            <span className="grid h-5 w-5 place-items-center rounded-md bg-[#D97757] text-xs text-white">D</span>
+            DepsMind
           </span>
           <nav className="flex flex-wrap justify-center gap-4">
             <Link href="/pricing" className="hover:text-[#1A1915]">料金</Link>

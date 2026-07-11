@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Mindmap — アイデアを整理するマインドマップツール",
+  title: "DepsMind — アイデアを整理するマインドマップツール",
   description: "ブラウザだけで使える、シンプルで美しいマインドマップ作成ツール。",
 };
 

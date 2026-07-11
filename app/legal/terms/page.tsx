@@ -1,6 +1,6 @@
 import LegalShell from "@/components/layout/LegalShell";
 
-export const metadata = { title: "利用規約 — Mindmap" };
+export const metadata = { title: "利用規約 — DepsMind" };
 
 // テンプレート規約。実販売の前に、専門家の確認の上で本文を確定すること。
 // 参考にした WordPress テーマ販売規約のうち、本サービス（マインドマップの SaaS）に
@@ -12,7 +12,7 @@ export default function TermsPage() {
       <p className="text-xs text-gray-400">最終更新日: 2026-06-20</p>
 
       <p>
-        本規約（以下「本規約」といいます。）は、本サービス「Mindmap」（以下「本サービス」といいます。）を
+        本規約（以下「本規約」といいます。）は、本サービス「DepsMind」（以下「本サービス」といいます。）を
         運営する事業者（以下「当方」といいます。）が提供する本サービスの利用条件を定めるものです。
         本サービスを利用される皆さま（以下「利用者」といいます。）は、本サービスを利用することにより、
         本規約の内容に同意し、これを遵守するものとします。
