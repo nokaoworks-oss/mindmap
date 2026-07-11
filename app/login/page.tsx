@@ -73,6 +73,24 @@ export default function LoginPage() {
     }
   };
 
+  // 確認メールの再送（登録直後に届かない/期限切れのとき）。
+  const resendConfirmation = async () => {
+    if (!email) {
+      setError("メールアドレスを入力してください。");
+      return;
+    }
+    setError(null);
+    try {
+      const supabase = createClient();
+      const emailRedirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
+      const { error } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo } });
+      if (error) throw error;
+      setInfo("確認メールを再送信しました。メールをご確認ください。");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "再送信に失敗しました");
+    }
+  };
+
   // SSO ログイン。プロバイダの同意画面後、Supabase が /auth/callback に戻し、
   // コードをセッションに交換して `next` へ遷移する（全プロバイダ共通フロー）。
   const signInWithProvider = async (provider: "google" | "github" | "azure", label: string) => {
@@ -165,6 +183,15 @@ export default function LoginPage() {
         )}
         {error && <p className="text-sm text-red-600">{error}</p>}
         {info && <p className="text-sm text-green-600">{info}</p>}
+        {mode === "signup" && info && (
+          <button
+            type="button"
+            onClick={resendConfirmation}
+            className="text-left text-xs text-blue-600 hover:underline"
+          >
+            確認メールが届かない場合はこちらから再送信
+          </button>
+        )}
         <button
           type="submit"
           disabled={loading}

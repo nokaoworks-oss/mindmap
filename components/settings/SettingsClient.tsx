@@ -154,6 +154,29 @@ export default function SettingsClient({
     }
   };
 
+  // --- 退会（アカウント削除） ---
+  const [delBusy, setDelBusy] = useState(false);
+  const [delMsg, setDelMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
+  const deleteAccount = async () => {
+    const warning =
+      "本当にアカウントを削除しますか？\n\n・すべてのマップ・履歴・共有が完全に削除されます\n・Proをご利用中の場合はサブスクリプションも解約されます\n・この操作は取り消せません";
+    if (!window.confirm(warning)) return;
+    setDelMsg(null);
+    setDelBusy(true);
+    try {
+      const r = await fetch("/api/account", { method: "DELETE" });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.message || d.error || "削除に失敗しました");
+      // セッションを破棄してトップへ。
+      await createClient().auth.signOut();
+      window.location.href = "/";
+    } catch (err) {
+      setDelMsg({ kind: "err", text: err instanceof Error ? err.message : "削除に失敗しました" });
+      setDelBusy(false);
+    }
+  };
+
   const periodEndLabel = currentPeriodEnd
     ? new Date(currentPeriodEnd).toLocaleDateString("ja-JP", { year: "numeric", month: "long", day: "numeric" })
     : null;
@@ -281,6 +304,23 @@ export default function SettingsClient({
             </Link>
           )}
           <Notice msg={planMsg} />
+        </section>
+
+        {/* 退会（危険な操作） */}
+        <section className="rounded-2xl border border-red-200 bg-red-50/40 p-6">
+          <h2 className="mb-1 text-lg font-semibold text-red-700">アカウントの削除</h2>
+          <p className="mb-3 text-sm text-gray-600">
+            アカウントとすべてのデータ（マップ・履歴・共有）を完全に削除します。Proご利用中の場合はサブスクリプションも解約されます。
+            <span className="font-medium text-red-700">この操作は取り消せません。</span>
+          </p>
+          <button
+            onClick={deleteAccount}
+            disabled={delBusy}
+            className="rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+          >
+            {delBusy ? "削除中…" : "アカウントを削除する"}
+          </button>
+          <Notice msg={delMsg} />
         </section>
       </div>
       </div>
