@@ -48,6 +48,8 @@ export default function PricingPage() {
   };
 
   return (
+    // body が overflow-hidden で固定されているため、自前の全高スクロールコンテナを持つ。
+    <div className="h-[100dvh] overflow-y-auto">
     <main className="mx-auto max-w-3xl px-6 py-16">
       <h1 className="mb-2 text-center text-3xl font-bold">シンプルな料金プラン</h1>
       <p className="mb-8 text-center text-gray-500">必要になったらいつでもアップグレードできます。</p>
@@ -117,5 +119,6 @@ export default function PricingPage() {
         <Link href="/legal/security" className="text-blue-600 hover:underline">セキュリティへの取り組み</Link>
       </p>
     </main>
+    </div>
   );
 }

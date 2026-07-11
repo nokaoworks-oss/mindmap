@@ -154,7 +154,10 @@ export default function SettingsClient({
   const cardCls = "rounded-2xl border border-gray-200 bg-white p-6";
 
   return (
-    <main className="mx-auto max-w-2xl px-6 py-10">
+    // ルートレイアウトが body を overflow-hidden で固定しているため、
+    // このページ自身を全高スクロールコンテナにして縦スクロールを有効化する。
+    <main className="h-[100dvh] overflow-y-auto">
+      <div className="mx-auto max-w-2xl px-6 py-10">
       <div className="mb-6 flex items-center justify-between">
         <h1 className="text-2xl font-bold">アカウント設定</h1>
         <Link href="/dashboard" className="text-sm text-blue-600 hover:underline">
@@ -261,6 +264,7 @@ export default function SettingsClient({
           )}
           <Notice msg={planMsg} />
         </section>
+      </div>
       </div>
     </main>
   );

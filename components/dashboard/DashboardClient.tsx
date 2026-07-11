@@ -233,6 +233,9 @@ export default function DashboardClient({
   };
 
   return (
+    // ルートレイアウトが body を overflow-hidden で固定しているため、
+    // このページ自身を全高スクロールコンテナにして縦スクロールを有効化する。
+    <div className="h-[100dvh] overflow-y-auto">
     <div className="mx-auto max-w-5xl p-8">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -474,6 +477,7 @@ export default function DashboardClient({
           </ul>
         </div>
       )}
+    </div>
     </div>
   );
 }
