@@ -271,6 +271,13 @@ export default function DashboardClient({
           >
             ＋ 新規マップ
           </button>
+          <Link
+            href="/settings"
+            className="rounded-lg border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50"
+            title="アカウント設定"
+          >
+            設定
+          </Link>
           <form action="/api/auth/signout" method="POST">
             <button type="submit" className="rounded-lg border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50" title="ログアウト">
               ログアウト
