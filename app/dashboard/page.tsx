@@ -27,7 +27,7 @@ export default async function DashboardPage() {
       .select("id, title, created_at, updated_at, thumbnail_url, tags, public_token")
       .eq("owner_id", user.id)
       .order("updated_at", { ascending: false }),
-    supabase.from("profiles").select("display_name").eq("id", user.id).maybeSingle(),
+    supabase.from("profiles").select("display_name, plan").eq("id", user.id).maybeSingle(),
     // 自分が他人から共有されたマップの記録（RLS により自分の行のみ）。
     supabase.from("shared_access").select("map_id").eq("user_id", user.id),
   ]);
@@ -54,6 +54,7 @@ export default async function DashboardPage() {
       sharedMaps={sharedMaps}
       userEmail={user.email ?? ""}
       displayName={profile?.display_name ?? null}
+      plan={profile?.plan ?? null}
     />
   );
 }

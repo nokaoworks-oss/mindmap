@@ -32,10 +32,12 @@ async function fetchMe(): Promise<Me> {
   return inFlight;
 }
 
-export function useUserPlan(): Me {
+export function useUserPlan(initial?: Me): Me {
   // Default to the Free plan until the fetch resolves — gives a safe paywall
   // (rather than briefly showing Pro features to a Free user during loading).
-  const [me, setMe] = useState<Me>(cache ?? { authenticated: false, plan: planFor(null) });
+  // `initial` はサーバーが既に知っているプランを渡すためのもの。リロード直後に
+  // Pro ユーザーへ一瞬「アップグレード」が出るフラッシュを防ぐ（cache 優先→initial→Free）。
+  const [me, setMe] = useState<Me>(cache ?? initial ?? { authenticated: false, plan: planFor(null) });
   useEffect(() => {
     let alive = true;
     fetchMe().then((m) => {

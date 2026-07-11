@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { importMapFile } from "@/lib/editor/export";
 import { useUserPlan } from "@/lib/hooks/useUserPlan";
-import { canCreateMap, canImport } from "@/lib/plans";
+import { canCreateMap, canImport, planFor } from "@/lib/plans";
 
 interface MapRow {
   id: string;
@@ -61,11 +61,13 @@ export default function DashboardClient({
   sharedMaps = [],
   userEmail,
   displayName,
+  plan,
 }: {
   maps: MapRow[];
   sharedMaps?: SharedMap[];
   userEmail: string;
   displayName: string | null;
+  plan: string | null;
 }) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -80,7 +82,8 @@ export default function DashboardClient({
   const [tagValue, setTagValue] = useState("");
 
   // プラン制限（Free は インポート不可・マップ2件まで）。
-  const me = useUserPlan();
+  // サーバーが知っているプランを初期値に渡し、リロード直後のフラッシュを防ぐ。
+  const me = useUserPlan(plan ? { authenticated: true, plan: planFor(plan) } : undefined);
   const importAllowed = canImport(me.plan);
   const createAllowed = canCreateMap(me.plan, maps.length);
   const isFree = me.plan.id === "free";
