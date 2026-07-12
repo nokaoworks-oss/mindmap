@@ -34,6 +34,24 @@ export function clientKey(req: Request, scope: string): string {
   return `${scope}:${ip}`;
 }
 
+// Cloudflare Workers ネイティブの Rate Limiting binding（wrangler.jsonc の PUBLIC_RL）を使う。
+// isolate 横断で実効的（インメモリ版と異なり分散に強い）。binding が無い環境（next dev 等）や
+// 取得失敗時は true（通す）にして可用性を優先する（インメモリ版が第二層として残る）。
+type EdgeRateLimiter = { limit: (opts: { key: string }) => Promise<{ success: boolean }> };
+
+export async function edgeRateLimit(key: string): Promise<boolean> {
+  try {
+    const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+    const env = getCloudflareContext().env as unknown as { PUBLIC_RL?: EdgeRateLimiter };
+    const rl = env?.PUBLIC_RL;
+    if (!rl) return true;
+    const { success } = await rl.limit({ key });
+    return success;
+  } catch {
+    return true;
+  }
+}
+
 export function tooManyRequests(): NextResponse {
   return NextResponse.json(
     { error: "RATE_LIMIT", message: "リクエストが多すぎます。しばらくしてからお試しください。" },

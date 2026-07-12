@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/server";
 import { docSizeOk, clampTitle, sanitizeThumbnail, serverError } from "@/lib/api/limits";
-import { rateLimit, clientKey, tooManyRequests } from "@/lib/api/ratelimit";
+import { rateLimit, edgeRateLimit, clientKey, tooManyRequests } from "@/lib/api/ratelimit";
 
 type Params = { params: Promise<{ token: string }> };
 
@@ -13,8 +13,9 @@ export async function GET(req: Request, { params }: Params) {
 
   // 未認証・無制限に叩ける公開読み取り。1リクエストごとに Worker 起動＋DB クエリを消費し、
   // 有効トークンなら最大 MAX_DOC_BYTES のマップを返すため、乱発は Denial of Wallet になり得る。
-  // IP 単位で抑止する（本格的な防御はエッジのレート制限ルールで補う）。
-  if (!rateLimit(clientKey(req, "pubget"), 120, 60_000)) return tooManyRequests();
+  // エッジのネイティブ Rate Limiting（isolate横断で実効）＋インメモリの二層でIP単位に抑止する。
+  const pubKey = clientKey(req, "pubget");
+  if (!(await edgeRateLimit(pubKey)) || !rateLimit(pubKey, 120, 60_000)) return tooManyRequests();
 
   // service_role で token 照合。RLS の「public_token is not null」ポリシーは漏洩を招くため撤去済み。
   const supabase = createAdminClient();
@@ -35,7 +36,8 @@ export async function PUT(req: Request, { params }: Params) {
   if (!token || token.length < 16) return NextResponse.json({ error: "Invalid token" }, { status: 400 });
 
   // 未認証の匿名書き込みのため、IP 単位で乱発を抑止する（自動保存の正常系は通る余裕を確保）。
-  if (!rateLimit(clientKey(req, "pubedit"), 120, 60_000)) return tooManyRequests();
+  const editKey = clientKey(req, "pubedit");
+  if (!(await edgeRateLimit(editKey)) || !rateLimit(editKey, 120, 60_000)) return tooManyRequests();
 
   const body = await req.json().catch(() => null);
   if (!body) return NextResponse.json({ error: "Invalid body" }, { status: 400 });
