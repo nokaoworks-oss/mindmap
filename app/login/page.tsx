@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { safeNextPath } from "@/lib/safe-next";
+import Turnstile, { type TurnstileHandle } from "@/components/auth/Turnstile";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -19,6 +20,8 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const turnstileRef = useRef<TurnstileHandle>(null);
 
   useEffect(() => {
     /* eslint-disable react-hooks/set-state-in-effect -- one-time init from URL */
@@ -57,11 +60,19 @@ export default function LoginPage() {
         // 確認メールのリンクは /auth/callback に戻す（指定しないと Site URL のトップへ
         // 戻され、code が交換されず未認証のままログイン画面に戻ってしまう）。
         const emailRedirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
-        const { error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo } });
+        const { error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: { emailRedirectTo, captchaToken: captchaToken ?? undefined },
+        });
         if (error) throw error;
         setInfo("確認メールを送信しました。メール内のリンクから登録を完了してください。");
       } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { error } = await supabase.auth.signInWithPassword({
+          email,
+          password,
+          options: { captchaToken: captchaToken ?? undefined },
+        });
         if (error) throw error;
         router.push(next);
         router.refresh();
@@ -70,6 +81,8 @@ export default function LoginPage() {
       setError(err instanceof Error ? err.message : "エラーが発生しました");
     } finally {
       setLoading(false);
+      // Turnstile トークンは単回使用。次の試行に備えて作り直す。
+      turnstileRef.current?.reset();
     }
   };
 
@@ -83,11 +96,17 @@ export default function LoginPage() {
     try {
       const supabase = createClient();
       const emailRedirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
-      const { error } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo } });
+      const { error } = await supabase.auth.resend({
+        type: "signup",
+        email,
+        options: { emailRedirectTo, captchaToken: captchaToken ?? undefined },
+      });
       if (error) throw error;
       setInfo("確認メールを再送信しました。メールをご確認ください。");
     } catch (err) {
       setError(err instanceof Error ? err.message : "再送信に失敗しました");
+    } finally {
+      turnstileRef.current?.reset();
     }
   };
 
@@ -192,6 +211,7 @@ export default function LoginPage() {
             確認メールが届かない場合はこちらから再送信
           </button>
         )}
+        <Turnstile ref={turnstileRef} onToken={setCaptchaToken} />
         <button
           type="submit"
           disabled={loading}

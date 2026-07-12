@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import Turnstile, { type TurnstileHandle } from "@/components/auth/Turnstile";
 
 // Step 1 of password reset: collect the user's email and ask Supabase to send a
 // "set a new password" link. The link points to /auth/callback?next=/auth/update-password,
@@ -12,6 +13,8 @@ export default function ResetPasswordPage() {
   const [info, setInfo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const turnstileRef = useRef<TurnstileHandle>(null);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -21,13 +24,17 @@ export default function ResetPasswordPage() {
     try {
       const supabase = createClient();
       const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent("/auth/update-password")}`;
-      const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo,
+        captchaToken: captchaToken ?? undefined,
+      });
       if (error) throw error;
       setInfo("パスワード再設定用のメールを送信しました。メール内のリンクから新しいパスワードを設定してください。");
     } catch (err) {
       setError(err instanceof Error ? err.message : "メール送信に失敗しました");
     } finally {
       setLoading(false);
+      turnstileRef.current?.reset();
     }
   };
 
@@ -46,6 +53,7 @@ export default function ResetPasswordPage() {
         />
         {error && <p className="text-sm text-red-600">{error}</p>}
         {info && <p className="text-sm text-green-600">{info}</p>}
+        <Turnstile ref={turnstileRef} onToken={setCaptchaToken} />
         <button
           type="submit"
           disabled={loading}
