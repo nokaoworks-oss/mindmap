@@ -6,7 +6,7 @@ import type { MindDoc } from "@/lib/editor/types";
 
 type PageProps = { params: Promise<{ token: string }> };
 
-export const metadata = { title: "共有マインドマップ" };
+export const metadata = { title: "共有マップ" };
 
 // 公開トークンによる共有ページ。public_can_edit によって閲覧専用 / 編集可能を切替。
 export default async function PublicMapPage({ params }: PageProps) {

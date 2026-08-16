@@ -6,6 +6,9 @@ import { recompressDataUrl } from "@/lib/editor/image";
 import { getTheme, annotationColors } from "@/lib/editor/themes";
 import { applyDocPatch, type DocPatch } from "@/lib/editor/docPatch";
 
+// AI 生成結果を addGeneratedChildren に渡すための、任意深さの素朴なツリー。
+export type GeneratedItem = { text: string; children?: GeneratedItem[] };
+
 // runs を反映（プレーンに戻ったら runs を削除して後方互換に保つ）。任意の {runs?} に適用可。
 function setRuns(node: { runs?: TextRun[] }, runs: TextRun[] | undefined) {
   if (runs && runs.some((r) => r.bold || r.italic || r.underline || r.strike || r.color || r.highlight)) node.runs = runs;
@@ -129,6 +132,10 @@ interface MapState {
   addSibling: (id: string) => void;
   getNode: (id: string) => MindNode | null; // コピー用にサブツリーを取り出す
   pasteNodeSubtree: (targetId: string, subtree: MindNode) => void; // サブツリーを target の子として貼り付け（新id）
+  // AI 生成した枝をまとめて target の子として追加する。複数トピックでも履歴は1回で、
+  // Ctrl+Z 一発で生成前に戻せる（生成結果が気に入らないときの取り消しを軽くするため）。
+  // items は任意の深さの {text, children?} ツリー。
+  addGeneratedChildren: (targetId: string, items: GeneratedItem[]) => void;
   compressImages: () => Promise<{ before: number; after: number; changed: number }>; // 既存埋め込み画像を一括圧縮（doc軽量化）
   navigateBack: (id: string) => void; // Shift+Tab: 直前の兄弟（無ければ親）へ選択を移す
   navigateDir: (id: string, dir: "up" | "down" | "left" | "right") => void; // 十字キー移動（該当なしは何もしない）
@@ -162,6 +169,7 @@ interface MapState {
   setNodeImageScale: (id: string, scale: number) => void;
   setNodeImageScaleTransient: (id: string, scale: number) => void;
   setNodeUrl: (id: string, url: string | undefined) => void;
+  setNodeWidth: (id: string, width: number | undefined) => void;
   setTheme: (theme: MindTheme) => void;
   setLayout: (layout: LayoutType) => void;
   setNodeLayout: (id: string, layout: LayoutType | undefined) => void;
@@ -202,7 +210,7 @@ export const useMapStore = create<MapState>((set, get) => {
 
   return {
     doc: createEmptyDoc(),
-    title: "無題のマインドマップ",
+    title: "無題のマップ",
     cloudMapId: null,
     selectedIds: [],
     boundarySelectedId: null,
@@ -365,6 +373,22 @@ export const useMapStore = create<MapState>((set, get) => {
         const fresh = cloneSubtreeNewIds(subtree);
         f.node.children.push(fresh);
         return fresh.id; // commit が selectedIds に設定
+      });
+    },
+
+    addGeneratedChildren: (targetId, items) => {
+      if (!items.length) return;
+      // {text, children?} の任意深さツリーを MindNode（新id付き）へ変換する。
+      const toNode = (item: GeneratedItem): MindNode => ({
+        ...createNode(item.text),
+        children: (item.children ?? []).map(toNode),
+      });
+      commit((d) => {
+        const f = findIn(d, targetId);
+        if (!f) return;
+        f.node.collapsed = false;
+        for (const item of items) f.node.children.push(toNode(item));
+        return targetId; // 生成先を選択したままにして、続けて操作しやすくする
       });
     },
 
@@ -744,6 +768,7 @@ export const useMapStore = create<MapState>((set, get) => {
         if (f) {
           delete f.node.style;
           delete f.node.runs; // リッチテキスト(部分スタイル)も解除してプレーンに戻す
+          delete f.node.widthOverride;
         }
       }),
 
@@ -809,6 +834,14 @@ export const useMapStore = create<MapState>((set, get) => {
         const trimmed = url?.trim();
         if (trimmed) f.node.url = trimmed;
         else delete f.node.url;
+      }),
+
+    setNodeWidth: (id, width) =>
+      commit((d) => {
+        const f = findIn(d, id);
+        if (!f) return;
+        if (width !== undefined && width >= 60) f.node.widthOverride = Math.round(width);
+        else delete f.node.widthOverride;
       }),
 
     setTheme: (theme) =>

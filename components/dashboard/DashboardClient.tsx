@@ -132,7 +132,7 @@ export default function DashboardClient({
       const now = new Date().toISOString();
       const newRow: MapRow = {
         id: data.id,
-        title: original ? `${original.title} (コピー)` : "無題のマインドマップ (コピー)",
+        title: original ? `${original.title} (コピー)` : "無題のマップ (コピー)",
         created_at: now,
         updated_at: now,
         thumbnail_url: original?.thumbnail_url ?? null,

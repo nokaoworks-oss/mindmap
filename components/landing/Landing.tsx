@@ -1,5 +1,7 @@
 import Link from "next/link";
 import HeroMindmap from "./HeroMindmap";
+import AiSection from "./AiSection";
+import PricingSection from "./PricingSection";
 
 // Public marketing landing page. Rendered at "/" for logged-out visitors.
 // Palette follows Claude's warm identity: cream paper (#FAF9F5 / #F0EEE6),
@@ -10,6 +12,39 @@ import HeroMindmap from "./HeroMindmap";
 // The global layout locks <body> to 100dvh with overflow hidden, so this page
 // owns its own scroll container.
 
+// 事実として書けることだけを載せる方針:
+//  - 利用者数・導入企業・受賞などの社会的証明はまだ存在しないため一切書かない。
+//    代わりに「製品そのものを見せる」(HeroMindmap / AiSection) で証明の役割を担わせる。
+//  - セキュリティ認証は本サービス自体では未取得。/legal/security の注記と表現を揃える。
+
+// よくある質問。回答はすべて特商法表記・利用規約・プラン定義に書かれている事実に限る。
+const FAQ: { q: string; a: string }[] = [
+  {
+    q: "いつでも解約できますか？",
+    a: "はい。設定画面の「プランを管理」からいつでも解約できます。解約後は次回更新日以降、自動的に無料プランへ戻り、それ以降の課金は発生しません。",
+  },
+  {
+    q: "無料プランのまま使い続けられますか？",
+    a: "はい。無料プランに期限はありません。2つのマップと、月2回までの AI 生成をずっと無料で使えます。",
+  },
+  {
+    q: "支払い方法は何が使えますか？",
+    a: "クレジットカード（Stripe による決済）です。カード情報を DepsMind が保持することはありません。",
+  },
+  {
+    q: "返金はできますか？",
+    a: "デジタル商品の性質上、提供後の返金には対応していません。二重決済などのシステム不具合が生じた場合は、個別に対応いたします。",
+  },
+  {
+    q: "AI 生成では何ができますか？",
+    a: "選択しているノードの下に、主要・サブ・詳細の3階層を生成します。Word・PowerPoint・PDF などの資料を添えると、その内容を踏まえて生成します。Free は月2回、Pro は1日10回まで利用できます。",
+  },
+  {
+    q: "インストールは必要ですか？",
+    a: "不要です。モダンブラウザの最新版があれば、そのまま使い始められます。",
+  },
+];
+
 export default function Landing() {
   return (
     <div className="h-[100dvh] overflow-y-auto bg-[#FAF9F5] text-[#1A1915]">
@@ -19,14 +54,12 @@ export default function Landing() {
           0% { opacity: 0; transform: scale(.6); }
           100% { opacity: 1; transform: scale(1); }
         }
-        @keyframes lp-grow {
-          0% { opacity: 0; transform: scaleX(.4); }
-          100% { opacity: 1; transform: scaleX(1); }
-        }
         @keyframes lp-rise {
           0% { opacity: 0; transform: translateY(14px); }
           100% { opacity: 1; transform: translateY(0); }
         }
+        @keyframes lp-fade { from { opacity: 0; } to { opacity: 1; } }
+        .lp-fade { animation: lp-fade .55s ease both var(--d, 0s); }
         .lp-edge {
           stroke-dasharray: 240;
           stroke-dashoffset: 240;
@@ -37,10 +70,9 @@ export default function Landing() {
           transform-origin: center;
           animation: lp-pop .55s cubic-bezier(.34,1.56,.64,1) both var(--d, 0s);
         }
-        .lp-detail { transform-box: fill-box; transform-origin: left center; animation: lp-grow .6s ease 1.8s both; }
         .lp-rise { animation: lp-rise .7s ease both; }
         @media (prefers-reduced-motion: reduce) {
-          .lp-edge, .lp-node, .lp-detail, .lp-rise { animation: none; stroke-dashoffset: 0; opacity: 1; transform: none; }
+          .lp-edge, .lp-node, .lp-rise, .lp-fade { animation: none; stroke-dashoffset: 0; opacity: 1; transform: none; }
         }
       `}</style>
 
@@ -52,7 +84,7 @@ export default function Landing() {
             DepsMind
           </span>
           <nav className="flex items-center gap-1 text-sm sm:gap-2">
-            <Link href="/pricing" className="rounded-lg px-3 py-2 text-[#55534B] hover:bg-[#F0EEE6]">料金</Link>
+            <Link href="#pricing" className="rounded-lg px-3 py-2 text-[#55534B] hover:bg-[#F0EEE6]">料金</Link>
             <Link href="/legal/security" className="hidden rounded-lg px-3 py-2 text-[#55534B] hover:bg-[#F0EEE6] sm:block">セキュリティ</Link>
             <Link href="/login" className="rounded-lg px-3 py-2 text-[#55534B] hover:bg-[#F0EEE6]">ログイン</Link>
             <Link
@@ -75,15 +107,15 @@ export default function Landing() {
           {/* Copy */}
           <div className="lp-rise">
             <span className="inline-flex items-center gap-2 rounded-full border border-[#E6D8CF] bg-[#FBF1EC] px-3 py-1 text-xs font-medium text-[#C2613F]">
-              プレゼン・説明のための地図
+              FDE（フォワードデプロイドエンジニア）のための道具
             </span>
             <h1 className="mt-5 text-4xl font-bold leading-tight tracking-tight sm:text-5xl">
-              全体像から、<br className="hidden sm:block" />
-              <span className="text-[#D97757]">ひと枝ずつ</span>伝える。
+              顧客の業務を、<br className="hidden sm:block" />
+              その場で<span className="text-[#D97757]">構造</span>にする。
             </h1>
             <p className="mt-5 max-w-md text-lg leading-relaxed text-[#55534B]">
-              はじめに話の全体像を見せ、必要なところだけ掘り下げる。聞き手が迷子にならない説明が、
-              ブラウザだけでつくれます。
+              打合せで聞き取った内容を、聞きながら図に起こす。認識のズレはその場で潰れ、
+              持ち帰る宿題が減ります。ブラウザだけで動きます。
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <Link
@@ -93,13 +125,15 @@ export default function Landing() {
                 無料ではじめる
               </Link>
               <Link
-                href="/pricing"
+                href="#pricing"
                 className="rounded-xl border border-[#E0DCCF] bg-white px-6 py-3 font-medium text-[#1A1915] transition-colors hover:bg-[#F5F3EC]"
               >
                 料金を見る
               </Link>
             </div>
-            <p className="mt-4 text-sm text-[#8B897F]">クレジットカード不要 ・ 2つのマップまで無料</p>
+            <p className="mt-4 text-sm text-[#8B897F]">
+              クレジットカード不要 ・ 2つのマップまで無料 ・ Pro は月 ¥500（年払いなら実質 ¥417/月）
+            </p>
           </div>
 
           {/* Animated mind map — cycles between two presentation scenes (see HeroMindmap) */}
@@ -109,25 +143,30 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* ── なぜ伝わるのか（全体像 → ドリルダウン） ───────────── */}
+      {/* ── なぜ伝わるのか（構造の理解 → ドリルダウン） ─────────
+          以前は「なぜ伝わるのか」と「伝わらないコスト」で同じ主張を二度していたので、
+          構造を理解することの重要性を軸に一本化した。 */}
       <section className="mx-auto max-w-6xl px-6 py-16 sm:py-20">
         <div className="mx-auto max-w-2xl text-center">
-          <span className="text-sm font-medium text-[#C2613F]">なぜ、伝わるのか</span>
+          <span className="text-sm font-medium text-[#C2613F]">なぜ、構造が要るのか</span>
           <h2 className="mt-3 text-3xl font-bold leading-snug tracking-tight sm:text-4xl">
-            聞き手は、地図があれば<br className="sm:hidden" />迷わない。
+            顧客の説明と、現場の実態は<br className="sm:hidden" />ずれている。
           </h2>
           <p className="mt-5 text-lg leading-relaxed text-[#55534B]">
-            良い説明は、いきなり詳細から入りません。まず全体像を見せ、今どこの話かを示してから掘り下げる。
-            マインドマップは、その<span className="text-[#1A1915]">「全体 → 詳細」の順番</span>をそのまま形にします。
+            顧客先に入って最初にやるのは、相手の業務を描き出すことです。ところが、打合せで語られる手順と、
+            実際のデータやシステムの動き方は食い違う——FDE が必ずぶつかる壁です。
+            そのズレに気づくには、事実を並べるだけでは足りません。必要なのは
+            <span className="text-[#1A1915]">事実の量ではなく、事実どうしのつながり＝構造</span>。
+            構造が見えてはじめて、「その手順だと、この数字が合わなくなりませんか」と踏み込めます。
           </p>
         </div>
 
-        {/* 3つの効き目（プレゼン・説明の場面に紐づけて） */}
+        {/* 3つの効き目（構造が見えると何が変わるか） */}
         <div className="mt-12 grid gap-5 sm:grid-cols-3">
           {[
-            { title: "全体像が、最初に伝わる", body: "冒頭で目次を一枚見せれば、聞き手は「これから何の話か」を最初に掴めます。" },
-            { title: "掘り下げても、迷子にならない", body: "枝をたどって詳細へ。話の現在地が常に見えるから、説明の途中で置いていきません。" },
-            { title: "伝える順番を、設計できる", body: "枝を組み替えながら構成を練る。本番前に、説明のストーリーを固められます。" },
+            { title: "構造が見えると、ズレに気づける", body: "並べただけでは分からない上下関係や依存関係が、線でつながった図として目に見えます。" },
+            { title: "掘り下げても、話を見失わない", body: "大きな項目から細かい項目へ順にたどるので、今どこの話をしているかが常に分かります。" },
+            { title: "聞けていないことが、分かる", body: "図にすると、埋まっていない項目が空欄として現れます。その場で追加の質問ができます。" },
           ].map((p) => (
             <div key={p.title} className="rounded-2xl border border-[#ECE9DE] bg-white p-6">
               <h3 className="font-semibold text-[#1A1915]">{p.title}</h3>
@@ -138,7 +177,7 @@ export default function Landing() {
 
         {/* 使われる場面 */}
         <div className="mt-6 flex flex-wrap justify-center gap-2 text-sm text-[#6F6E66]">
-          {["プレゼンの構成", "提案・説明", "研修・オンボーディング", "会議の論点共有", "資料の目次設計"].map((t) => (
+          {["業務ヒアリング", "現行フローの棚卸し", "要件定義", "提案・説明", "引き継ぎ・オンボーディング"].map((t) => (
             <span key={t} className="rounded-full border border-[#E6E2D6] bg-[#F7F5EE] px-4 py-1.5">{t}</span>
           ))}
         </div>
@@ -147,11 +186,11 @@ export default function Landing() {
         <div className="mt-14 rounded-3xl bg-[#1A1915] px-8 py-12 text-center sm:px-12 sm:py-16">
           <h3 className="text-2xl font-bold leading-snug text-[#FAF9F5] sm:text-3xl">
             複雑な話ほど、<br className="hidden sm:block" />
-            <span className="text-[#E89B7E]">一枚の地図</span>が効く。
+            <span className="text-[#E89B7E]">一枚の図</span>が効く。
           </h3>
           <p className="mx-auto mt-5 max-w-xl leading-relaxed text-[#C9C6BB]">
-            全体像を見せて、必要な枝だけを開く。聞き手は迷わず、話し手は抜けなく。
-            DepsMind は、複雑な話をまっすぐ伝えるための地図になります。
+            全体像を見せてから、必要なところだけ開く。相手は話を見失わず、こちらは聞き落としません。
+            DepsMind は、顧客の業務を整理してそのまま共有するための道具です。
           </p>
           <Link
             href="/login"
@@ -162,71 +201,30 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* ── ストーリー＋ベネフィット（感情に訴える / 利益の明確化） ── */}
+      {/* ── AI 生成 ─────────────────────────────────────────── */}
       <section className="bg-[#F0EEE6]">
         <div className="mx-auto max-w-6xl px-6 py-16 sm:py-20">
           <div className="mx-auto max-w-2xl text-center">
-            <span className="text-sm font-medium text-[#C2613F]">伝わらないのは、内容のせいじゃない</span>
-            <h2 className="mt-3 text-3xl font-bold leading-snug tracking-tight sm:text-4xl">会議室が、しんとする。</h2>
+            <span className="text-sm font-medium text-[#C2613F]">AI でノード生成</span>
+            <h2 className="mt-3 text-3xl font-bold leading-snug tracking-tight sm:text-4xl">
+              最初のたたき台は、AI がつくる。
+            </h2>
             <p className="mt-5 text-lg leading-relaxed text-[#55534B]">
-              いい資料を作ったはずなのに、相手の表情が固い。理由はシンプルで——情報が多すぎて、
-              聞き手が「話の地図」を持てていないから。最初に全体像を手渡せば、その沈黙は消えます。
+              テーマを一行書けば、選んだノードの下に主要・サブ・詳細の3階層が生成されます。
+              詳細ノードには、その業界では当たり前すぎて説明されない中身まで具体的に書き出されるので、
+              <span className="text-[#1A1915]">初めて入る現場でも、その場で踏み込んだ質問ができます</span>。
             </p>
           </div>
-          <div className="mt-10 grid gap-5 sm:grid-cols-3">
-            {[
-              { title: "相手が、迷わない", body: "全体像を最初に共有するから、聞き手は話の現在地を見失いません。" },
-              { title: "準備が、速い", body: "枝を並べるだけで構成が固まる。資料づくりの時間がそのまま縮みます。" },
-              { title: "抜けが、ない", body: "枝をたどれば話の穴が見える。詰めの甘さを、本番前に解消できます。" },
-            ].map((b) => (
-              <div key={b.title} className="rounded-2xl border border-[#E4E1D5] bg-white p-6">
-                <h3 className="font-semibold text-[#1A1915]">{b.title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-[#55534B]">{b.body}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
 
-      {/* ── 損失回避（Loss Aversion） ─────────────────────────── */}
-      <section className="mx-auto max-w-6xl px-6 py-16 sm:py-20">
-        <div className="rounded-3xl border border-[#ECE9DE] bg-white p-8 sm:p-12">
-          <h2 className="text-center text-3xl font-bold tracking-tight">伝わらない説明は、静かに失っている。</h2>
-          <div className="mt-10 grid gap-5 sm:grid-cols-3">
-            {[
-              { label: "時間", body: "伝わらず、やり直す。会議も資料も二度手間になります。" },
-              { label: "信頼", body: "「説明が分かりにくい人」という印象は、静かに残ります。" },
-              { label: "機会", body: "決まらない会議は、前に進むはずだった話を止めます。" },
-            ].map((l) => (
-              <div key={l.label} className="rounded-2xl bg-[#FBF1EC] p-6">
-                <span className="text-sm font-semibold text-[#C2613F]">失うもの — {l.label}</span>
-                <p className="mt-2 text-sm leading-relaxed text-[#55534B]">{l.body}</p>
-              </div>
-            ))}
+          <div className="mt-12">
+            <AiSection />
           </div>
-          <p className="mt-8 text-center text-lg font-medium text-[#1A1915]">
-            しかも、はじめるのは無料。使わないことのほうが、もったいない。
-          </p>
-          <div className="mt-6 text-center">
-            <Link
-              href="/login"
-              className="inline-block rounded-xl bg-[#D97757] px-7 py-3.5 font-medium text-white transition-colors hover:bg-[#C2613F]"
-            >
-              無料ではじめる
-            </Link>
-          </div>
-        </div>
-      </section>
 
-      {/* ── はじめやすさ（事実ベースの安心材料） ─────────────── */}
-      <section className="bg-[#F0EEE6]">
-        <div className="mx-auto max-w-6xl px-6 py-16 sm:py-20">
-          <h2 className="text-center text-3xl font-bold tracking-tight">迷わず、すぐ始められる。</h2>
-          <div className="mt-10 grid gap-5 sm:grid-cols-3">
+          <div className="mt-8 grid gap-5 sm:grid-cols-3">
             {[
-              { title: "登録は30秒", body: "メール、または Google・GitHub アカウントですぐに使い始められます。" },
-              { title: "インストール不要", body: "ブラウザだけで完結。共有もリンクひとつで渡せます。" },
-              { title: "無料で始められる", body: "まず2マップまで無料。必要になった時だけ Pro にできます。" },
+              { title: "選んだノードの下に足す", body: "既存のノードには手を加えません。今いる場所から、必要な分だけ広げられます。" },
+              { title: "手元の資料を根拠にできる", body: "Word・PowerPoint・PDF を添えると、その内容を踏まえて生成します。" },
+              { title: "Free でも試せる", body: "無料プランで月2回。使い込むなら Pro で1日10回まで。" },
             ].map((f) => (
               <div key={f.title} className="rounded-2xl border border-[#E4E1D5] bg-white p-6">
                 <h3 className="font-semibold text-[#1A1915]">{f.title}</h3>
@@ -234,147 +232,138 @@ export default function Landing() {
               </div>
             ))}
           </div>
-          <div className="mt-8 flex flex-wrap justify-center gap-2 text-sm text-[#6F6E66]">
-            {["登録30秒", "インストール不要", "2マップまで無料", "ISO/IEC 27001 準拠の方針"].map((t) => (
-              <span key={t} className="rounded-full border border-[#E6E2D6] bg-[#F7F5EE] px-4 py-1.5">{t}</span>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── 権威性・信頼性（Authority） ───────────────────────── */}
-      <section className="mx-auto max-w-6xl px-6 py-16 sm:py-20">
-        <div className="mx-auto max-w-2xl text-center">
-          <h2 className="text-3xl font-bold tracking-tight">安心して、業務で使える。</h2>
-          <p className="mt-4 leading-relaxed text-[#55534B]">
-            大切な情報を扱うからこそ、セキュリティは妥協していません。
-          </p>
-        </div>
-        <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            { title: "ISO/IEC 27001 準拠", body: "国際標準の考え方に沿った設計・運用方針で開発しています。" },
-            { title: "認証された基盤", body: "第三者認証（SOC 2・ISO 27001）を取得したクラウド上で運用。" },
-            { title: "あなたのデータを保護", body: "本人と許可した相手だけがアクセスできるよう保護しています。" },
-            { title: "カード情報を持たない", body: "決済は PCI DSS 準拠の決済代行を通じて安全に処理されます。" },
-          ].map((t) => (
-            <div key={t.title} className="rounded-2xl border border-[#ECE9DE] bg-white p-6">
-              <h3 className="font-semibold text-[#1A1915]">{t.title}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-[#55534B]">{t.body}</p>
-            </div>
-          ))}
-        </div>
-        <div className="mt-8 text-center">
-          <Link href="/legal/security" className="text-sm font-medium text-[#C2613F] underline-offset-2 hover:underline">
-            セキュリティへの取り組みを見る →
-          </Link>
-        </div>
-      </section>
-
-      {/* ── 簡単さ（Ease） ───────────────────────────────────── */}
-      <section className="bg-[#F0EEE6]">
-        <div className="mx-auto max-w-6xl px-6 py-16 sm:py-20">
-          <div className="mx-auto max-w-2xl text-center">
-            <h2 className="text-3xl font-bold tracking-tight">はじめ方は、かんたん3ステップ。</h2>
-            <p className="mt-4 leading-relaxed text-[#55534B]">インストール不要。ブラウザだけで、今すぐ。</p>
-          </div>
-          <div className="mt-10 grid gap-5 sm:grid-cols-3">
-            {[
-              { n: "1", title: "登録（30秒）", body: "メール、または Google・GitHub アカウントですぐに開始。" },
-              { n: "2", title: "テーマを置く", body: "中心に、今日話したいことを書くだけ。" },
-              { n: "3", title: "枝を伸ばす", body: "全体像から詳細へ。話の地図ができあがります。" },
-            ].map((s) => (
-              <div key={s.n} className="rounded-2xl border border-[#E4E1D5] bg-white p-6">
-                <span className="grid h-9 w-9 place-items-center rounded-full bg-[#D97757] font-semibold text-white">{s.n}</span>
-                <h3 className="mt-4 font-semibold text-[#1A1915]">{s.title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-[#55534B]">{s.body}</p>
-              </div>
-            ))}
-          </div>
         </div>
       </section>
 
       {/* ── Features ───────────────────────────────────────── */}
-      <section className="mx-auto max-w-6xl px-6 py-16 sm:py-20">
-        <h2 className="text-center text-3xl font-bold tracking-tight">考えるスピードに、ついてくる</h2>
-        <p className="mx-auto mt-3 max-w-xl text-center text-[#55534B]">
-          余計な操作はいりません。思いついたら、そのまま枝を伸ばすだけ。
-        </p>
-        <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            { icon: "✦", title: "直感的な操作", body: "クリックで枝を追加、ドラッグで並べ替え。マウスだけで思考が広がります。" },
-            { icon: "↗", title: "共有でコラボ", body: "リンクひとつでチームに共有。同じマップを一緒に育てられます。" },
-            { icon: "⟲", title: "バージョン履歴", body: "いつでも過去の状態に巻き戻し。試行錯誤を恐れず広げられます。" },
-            { icon: "⤓", title: "自由に書き出し", body: "PNG・PDF・JSON でエクスポート。資料にも、バックアップにも。" },
-          ].map((f) => (
-            <div
-              key={f.title}
-              className="rounded-2xl border border-[#ECE9DE] bg-white p-6 transition-shadow hover:shadow-[0_14px_40px_-20px_rgba(120,80,50,0.4)]"
-            >
-              <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#FBF1EC] text-lg text-[#D97757]">{f.icon}</div>
-              <h3 className="mt-4 font-semibold">{f.title}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-[#55534B]">{f.body}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* ── Pricing teaser ─────────────────────────────────── */}
-      <section className="bg-[#F0EEE6]">
+      <section>
         <div className="mx-auto max-w-6xl px-6 py-16 sm:py-20">
-          <div className="grid items-center gap-8 lg:grid-cols-[1.2fr_1fr]">
-            <div>
-              <h2 className="text-3xl font-bold tracking-tight">無料ではじめて、必要になったら Pro へ</h2>
-              <p className="mt-4 max-w-lg leading-relaxed text-[#55534B]">
-                まずは無料で2つのマップを。共有・履歴・エクスポートが必要になったら、
-                月 ¥500 の Pro でいつでも開放できます。
-              </p>
-              <Link
-                href="/pricing"
-                className="mt-6 inline-block rounded-xl bg-[#D97757] px-6 py-3 font-medium text-white transition-colors hover:bg-[#C2613F]"
+          <h2 className="text-center text-3xl font-bold tracking-tight">打合せのスピードに、ついてくる</h2>
+          <p className="mx-auto mt-3 max-w-xl text-center text-[#55534B]">
+            余計な操作はいりません。話を聞きながら、そのまま書き足すだけ。
+          </p>
+          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              { icon: "✦", title: "直感的な操作", body: "クリックでノードを追加、ドラッグで並べ替え。マウスだけで書き進められます。", pro: false },
+              { icon: "↗", title: "共有でコラボ", body: "リンクひとつでチームに共有。同じマップを一緒に編集できます。", pro: true },
+              { icon: "⟲", title: "バージョン履歴", body: "いつでも過去の状態に戻せます。思い切って書き換えられます。", pro: true },
+              { icon: "⤓", title: "自由に書き出し", body: "PNG・PDF・JSON でエクスポート。資料にも、バックアップにも。", pro: true },
+            ].map((f) => (
+              <div
+                key={f.title}
+                className="rounded-2xl border border-[#E4E1D5] bg-white p-6 transition-shadow hover:shadow-[0_14px_40px_-20px_rgba(120,80,50,0.4)]"
               >
-                料金プランを見る
-              </Link>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="rounded-2xl border border-[#E4E1D5] bg-white p-5">
-                <p className="text-sm text-[#8B897F]">Free</p>
-                <p className="mt-1 text-2xl font-bold">¥0</p>
-                <p className="mt-2 text-sm text-[#55534B]">2マップまで・基本機能</p>
+                <div className="flex items-start justify-between">
+                  <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#FBF1EC] text-lg text-[#D97757]">{f.icon}</div>
+                  {f.pro && (
+                    <span className="rounded-full border border-[#E6D8CF] bg-[#FBF1EC] px-2.5 py-1 text-[11px] font-semibold text-[#C2613F]">
+                      Pro
+                    </span>
+                  )}
+                </div>
+                <h3 className="mt-4 font-semibold">{f.title}</h3>
+                <p className="mt-2 text-sm leading-relaxed text-[#55534B]">{f.body}</p>
               </div>
-              <div className="rounded-2xl border-2 border-[#D97757] bg-white p-5">
-                <p className="text-sm text-[#C2613F]">Pro</p>
-                <p className="mt-1 text-2xl font-bold">¥500<span className="text-base font-medium text-[#8B897F]"> /月</span></p>
-                <p className="mt-2 text-sm text-[#55534B]">無制限・共有・履歴・書き出し</p>
-              </div>
-            </div>
+            ))}
           </div>
         </div>
       </section>
 
-      {/* ── 開始のうしろ押し（事実のみ・誇大表現なし） ───────── */}
-      <section className="mx-auto max-w-6xl px-6 pt-16">
-        <div className="rounded-2xl border border-[#E6D8CF] bg-[#FBF1EC] px-6 py-5 text-center">
-          <p className="text-sm font-medium text-[#C2613F]">
-            まずは無料で。クレジットカードは不要です。
+      {/* ── 料金 ───────────────────────────────────────────── */}
+      <section id="pricing" className="scroll-mt-20 bg-[#F0EEE6]">
+        <div className="mx-auto max-w-5xl px-6 py-16 sm:py-20">
+          <div className="mx-auto max-w-2xl text-center">
+            <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">無料ではじめて、必要になったら Pro へ</h2>
+            <p className="mt-4 leading-relaxed text-[#55534B]">
+              まずは無料で2つのマップを。マップを増やしたい、共有したい、書き出したい——
+              そうなったときに、月 ¥500（年払いなら実質 ¥417）で開放できます。
+            </p>
+          </div>
+
+          <PricingSection />
+
+          <p className="mt-8 text-center text-sm text-[#8B897F]">
+            価格はすべて税込。いつでも解約でき、次回更新日以降の課金は発生しません。
           </p>
         </div>
       </section>
 
-      {/* ── Final CTA ──────────────────────────────────────── */}
-      <section className="mx-auto max-w-6xl px-6 pb-20 pt-10 text-center">
-        <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">最初の全体像を、いま一枚。</h2>
-        <p className="mx-auto mt-4 max-w-md text-[#55534B]">登録は30秒。次の説明から、相手を迷わせない。</p>
-        <Link
-          href="/login"
-          className="mt-8 inline-block rounded-xl bg-[#D97757] px-8 py-3.5 font-medium text-white shadow-sm transition-colors hover:bg-[#C2613F]"
-        >
-          無料ではじめる
-        </Link>
-        <p className="mt-4 text-sm text-[#8B897F]">
-          <Link href="/legal/security" className="underline-offset-2 hover:underline">
-            ISO/IEC 27001 に準拠した方針でデータを保護
-          </Link>
+      {/* ── FAQ ────────────────────────────────────────────── */}
+      <section className="mx-auto max-w-3xl px-6 py-16 sm:py-20">
+        <h2 className="text-center text-3xl font-bold tracking-tight">よくある質問</h2>
+        <div className="mt-10 divide-y divide-[#ECE9DE] overflow-hidden rounded-2xl border border-[#ECE9DE] bg-white">
+          {FAQ.map((f) => (
+            <details key={f.q} className="group px-6 py-5">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-medium text-[#1A1915]">
+                {f.q}
+                <span className="shrink-0 text-[#C2613F] transition-transform group-open:rotate-45">＋</span>
+              </summary>
+              <p className="mt-3 text-sm leading-relaxed text-[#55534B]">{f.a}</p>
+            </details>
+          ))}
+        </div>
+        <p className="mt-6 text-center text-sm text-[#8B897F]">
+          <Link href="/legal/tokushou" className="underline-offset-2 hover:underline">特定商取引法に基づく表記</Link>
+          {" ・ "}
+          <Link href="/legal/terms" className="underline-offset-2 hover:underline">利用規約</Link>
         </p>
+      </section>
+
+      {/* ── 権威性・信頼性（Authority） ───────────────────────── */}
+      <section className="bg-[#F0EEE6]">
+        <div className="mx-auto max-w-6xl px-6 py-16 sm:py-20">
+          <div className="mx-auto max-w-2xl text-center">
+            <h2 className="text-3xl font-bold tracking-tight">安心して、業務で使える。</h2>
+            <p className="mt-4 leading-relaxed text-[#55534B]">
+              大切な情報を扱うからこそ、セキュリティは妥協していません。
+            </p>
+          </div>
+          <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              {
+                title: "国際標準に沿った運用方針",
+                body: "ISO/IEC 27001 の考え方に準拠した方針で設計・運用しています（本サービス自体が認証を取得しているものではありません）。",
+              },
+              {
+                title: "認証を受けた基盤の上で運用",
+                body: "第三者認証（SOC 2・ISO 27001 等）を取得したクラウド基盤を利用しています（認証は基盤事業者のものです）。",
+              },
+              { title: "あなたのデータを保護", body: "本人と、明示的に許可した相手だけがアクセスできるよう保護しています。" },
+              { title: "カード情報を持たない", body: "決済は PCI DSS に準拠した決済代行を通じて処理され、当サービスはカード情報を保持しません。" },
+            ].map((t) => (
+              <div key={t.title} className="rounded-2xl border border-[#E4E1D5] bg-white p-6">
+                <h3 className="font-semibold text-[#1A1915]">{t.title}</h3>
+                <p className="mt-2 text-sm leading-relaxed text-[#55534B]">{t.body}</p>
+              </div>
+            ))}
+          </div>
+          <div className="mt-8 text-center">
+            <Link href="/legal/security" className="text-sm font-medium text-[#C2613F] underline-offset-2 hover:underline">
+              セキュリティへの取り組みを見る →
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* ── Final CTA ──────────────────────────────────────── */}
+      <section className="mx-auto max-w-6xl px-6 pb-20 pt-16 text-center">
+        <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">最初のマップを、いま。</h2>
+        <p className="mx-auto mt-4 max-w-md text-[#55534B]">登録は30秒。次の打合せから使えます。</p>
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+          <Link
+            href="/login"
+            className="rounded-xl bg-[#D97757] px-8 py-3.5 font-medium text-white shadow-sm transition-colors hover:bg-[#C2613F]"
+          >
+            無料ではじめる
+          </Link>
+          <Link
+            href="#pricing"
+            className="rounded-xl border border-[#E0DCCF] bg-white px-8 py-3.5 font-medium text-[#1A1915] transition-colors hover:bg-[#F5F3EC]"
+          >
+            Pro の内容を見る
+          </Link>
+        </div>
+        <p className="mt-4 text-sm text-[#8B897F]">クレジットカード不要 ・ 無料プランに期限はありません</p>
       </section>
 
       {/* ── Footer ─────────────────────────────────────────── */}

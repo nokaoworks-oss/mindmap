@@ -3,7 +3,7 @@ import LegalShell from "@/components/layout/LegalShell";
 export const metadata = { title: "利用規約 — DepsMind" };
 
 // テンプレート規約。実販売の前に、専門家の確認の上で本文を確定すること。
-// 参考にした WordPress テーマ販売規約のうち、本サービス（マインドマップの SaaS）に
+// 参考にした WordPress テーマ販売規約のうち、本サービス（業務整理マップの SaaS）に
 // 該当しない条項（テーマ導入・GPL・アフィリエイト・代理制作・フォーラム等）は外し、
 // サブスクリプション・共有リンク・データ保管・サービス変更/終了などに置き換えている。
 export default function TermsPage() {
@@ -51,7 +51,7 @@ export default function TermsPage() {
 
       <h2 className="mt-6 text-lg font-semibold">第6条（コンテンツの権利）</h2>
       <ul className="ml-6 list-disc">
-        <li>利用者が本サービス上で作成したマインドマップ等のコンテンツ（以下「利用者コンテンツ」といいます。）の著作権は、利用者本人に帰属します。</li>
+        <li>利用者が本サービス上で作成したマップ等のコンテンツ（以下「利用者コンテンツ」といいます。）の著作権は、利用者本人に帰属します。</li>
         <li>当方は、本サービスの提供・維持・改善に必要な範囲に限り、利用者コンテンツを利用できるものとします。</li>
       </ul>
 

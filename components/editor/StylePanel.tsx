@@ -61,7 +61,10 @@ function BoundaryEditor({ id }: { id: string }) {
         className="w-full rounded border border-gray-200 px-2 py-1 text-sm focus:border-blue-500 focus:outline-none"
       />
       <GroupHeader>色</GroupHeader>
-      <ColorField label="枠の色" value={boundary.color ?? "#6366f1"} onChange={(v) => updateBoundary(id, { color: v })} title="枠線の色" />
+      <div className="flex items-center justify-between gap-2 py-1">
+        <span className="text-sm text-gray-600">枠の色</span>
+        <div className="w-[72px]"><ColorPicker value={boundary.color ?? "#6366f1"} onChange={(v) => updateBoundary(id, { color: v })} trigger="🖊" title="枠線の色" noFill /></div>
+      </div>
       <button onClick={() => removeBoundary(id)} className="mt-4 w-full rounded border border-red-200 py-1 text-xs text-red-600 hover:bg-red-50">
         枠線を削除
       </button>
@@ -86,7 +89,10 @@ function RelationEditor({ id }: { id: string }) {
         className="w-full rounded border border-gray-200 px-2 py-1 text-sm focus:border-blue-500 focus:outline-none"
       />
       <GroupHeader>線</GroupHeader>
-      <ColorField label="線の色" value={rel.color ?? "#6366f1"} onChange={(v) => updateRelation(id, { color: v })} title="関連線の色" />
+      <div className="flex items-center justify-between gap-2 py-1">
+        <span className="text-sm text-gray-600">線の色</span>
+        <div className="w-[72px]"><ColorPicker value={rel.color ?? "#6366f1"} onChange={(v) => updateRelation(id, { color: v })} trigger="🖊" title="関連線の色" noFill /></div>
+      </div>
       <div className="mt-1 flex gap-1">
         <button
           onClick={() => updateRelation(id, { dashed: false })}
@@ -126,7 +132,10 @@ function SummaryEditor({ id }: { id: string }) {
         className="w-full rounded border border-gray-200 px-2 py-1 text-sm focus:border-blue-500 focus:outline-none"
       />
       <GroupHeader>色</GroupHeader>
-      <ColorField label="線の色" value={s.color ?? "#7c3aed"} onChange={(v) => updateSummary(id, { color: v })} title="要約の色" />
+      <div className="flex items-center justify-between gap-2 py-1">
+        <span className="text-sm text-gray-600">線の色</span>
+        <div className="w-[72px]"><ColorPicker value={s.color ?? "#7c3aed"} onChange={(v) => updateSummary(id, { color: v })} trigger="🖊" title="要約の色" noFill /></div>
+      </div>
       <button onClick={() => removeSummary(id)} className="mt-4 w-full rounded border border-red-200 py-1 text-xs text-red-600 hover:bg-red-50">
         要約を削除
       </button>
@@ -213,7 +222,10 @@ function CalloutEditor({ id }: { id: string }) {
 
       {/* ===== 線 ===== */}
       <GroupHeader>線</GroupHeader>
-      <ColorField label="枠線の色" value={c.color ?? "#000000"} onChange={(v) => updateCallout(id, { color: v })} title="吹き出しの枠線の色" />
+      <div className="flex items-center justify-between gap-2 py-1">
+        <span className="text-sm text-gray-600">枠線の色</span>
+        <div className="w-[72px]"><ColorPicker value={c.color ?? "#000000"} onChange={(v) => updateCallout(id, { color: v })} trigger="🖊" title="吹き出しの枠線の色" noFill /></div>
+      </div>
 
       {/* ===== 吹き出し ===== */}
       <GroupHeader>吹き出し</GroupHeader>
@@ -281,55 +293,6 @@ function CalloutEditor({ id }: { id: string }) {
         吹き出しを削除
       </button>
     </aside>
-  );
-}
-
-// テンプレ色（1 行 10 色）。
-const COLOR_PRESETS = [
-  "#e5e7eb", "#374151", "#bbf7d0", "#c4b5fd", "#a7f3d0", "#fde68a", "#fed7aa", "#fecaca", "#fbcfe8", "#bae6fd",
-];
-
-// 色を「ピッカー」「hex 値テキスト」「プリセットスウォッチ」で設定できる。
-function ColorField({ label, value, onChange, title }: { label: string; value: string; onChange: (v: string) => void; title?: string }) {
-  const [text, setText] = useState(value);
-  // 外部から value が変わったらテキストも同期（レンダー中の差分検知。effect 不要）。
-  const [prevValue, setPrevValue] = useState(value);
-  if (value !== prevValue) {
-    setPrevValue(value);
-    setText(value);
-  }
-  const handleText = (v: string) => {
-    setText(v);
-    if (/^#[0-9a-fA-F]{6}$/.test(v) || /^#[0-9a-fA-F]{3}$/.test(v)) onChange(v);
-  };
-  return (
-    <div className="py-1.5">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-sm text-gray-600">{label}</span>
-        <div className="flex items-center gap-1">
-          <input
-            type="text"
-            value={text}
-            onChange={(e) => handleText(e.target.value)}
-            onBlur={() => setText(value)}
-            placeholder="#ffffff"
-            className="w-20 rounded border border-gray-200 px-1.5 py-1 font-mono text-xs uppercase focus:border-blue-500 focus:outline-none"
-          />
-          <input type="color" value={value} onChange={(e) => onChange(e.target.value)} title={title} className="h-7 w-10 cursor-pointer rounded border" />
-        </div>
-      </div>
-      <div className="mt-1 grid grid-cols-10 gap-0.5">
-        {COLOR_PRESETS.map((c) => (
-          <button
-            key={c}
-            onClick={() => onChange(c)}
-            title={c}
-            className={`h-4 w-full rounded-sm border ${value.toLowerCase() === c ? "border-blue-500 ring-1 ring-blue-300" : "border-gray-200"}`}
-            style={{ background: c }}
-          />
-        ))}
-      </div>
-    </div>
   );
 }
 
@@ -403,6 +366,8 @@ export default function StylePanel() {
   const base = isRoot ? theme.rootStyle : theme.nodeStyle;
   const st = node.style ?? {};
   const bg = st.background ?? base.background ?? "#ffffff";
+  const branchColor = !isRoot && node.id !== doc.root.id ? theme.branchColors[0] : undefined;
+  const border = st.border ?? (isRoot ? base.background : branchColor) ?? base.border ?? "#d1d5db";
   const color = st.color ?? base.color ?? "#1f2937";
   const highlight = st.highlight ?? "transparent";
   const lineColor = st.lineColor ?? theme.linkColor ?? "#9ca3af";
@@ -462,7 +427,7 @@ export default function StylePanel() {
           />
         </div>
       </div>
-      {/* 太字 / 斜体 / 下線 / 取り消し線 / 文字色。編集中に選択があれば選択範囲のみに適用。 */}
+      {/* 太字 / 斜体 / 下線 / 取り消し線。編集中に選択があれば選択範囲のみに適用。 */}
       <div className="mt-1 flex gap-1">
         {BTN.map((b) => (
           <button
@@ -483,7 +448,10 @@ export default function StylePanel() {
 
       {/* ===== 線 ===== */}
       <GroupHeader>線</GroupHeader>
-      <ColorField label="線の色" value={lineColor} onChange={(v) => apply({ lineColor: v })} title="このノードに入る線の色" />
+      <div className="flex items-center justify-between gap-2 py-1">
+        <span className="text-sm text-gray-600">線の色</span>
+        <div className="w-[72px]"><ColorPicker value={lineColor} onChange={(v) => apply({ lineColor: v })} trigger="🖊" title="このノードに入る線の色" noFill /></div>
+      </div>
 
       {/* ===== ノード ===== */}
       <GroupHeader>ノード</GroupHeader>
@@ -495,9 +463,13 @@ export default function StylePanel() {
           ))}
         </select>
       </div>
-      <div className={row}>
+      <div className="flex items-center justify-between gap-2 py-1">
         <span className="text-sm text-gray-600">背景色</span>
         <div className="w-[72px]"><ColorPicker value={bg} onChange={(v) => apply({ background: v })} trigger="🖊" title="背景色（塗り）" noFill /></div>
+      </div>
+      <div className="flex items-center justify-between gap-2 py-1">
+        <span className="text-sm text-gray-600">枠線の色</span>
+        <div className="w-[72px]"><ColorPicker value={border} onChange={(v) => apply({ border: v })} trigger="🖊" title="ノードの枠線の色" noFill /></div>
       </div>
 
       {/* ===== その他（便利機能） ===== */}

@@ -11,6 +11,7 @@ import { effectiveLayoutType } from "@/lib/editor/layout";
 import LayoutPicker from "./LayoutPicker";
 import ShareDialog from "./ShareDialog";
 import VersionDialog from "./VersionDialog";
+import AiGenerateDialog from "./AiGenerateDialog";
 
 // Two-row tool button: label on top, icon below (EdrawMind-style).
 function ToolButton({
@@ -82,6 +83,7 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [versionOpen, setVersionOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
   const cloudMapId = useMapStore((s) => s.cloudMapId);
 
   // プラン制限（Free は インポート・エクスポート・共有・履歴 が不可）。
@@ -150,6 +152,15 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
           {presenceCount + 1} 人が参加中
         </span>
       )}
+
+      {sep}
+
+      <ToolButton label="AI作成" title="テーマを入力してAIにマップの枝を作らせる" onClick={() => setAiOpen(true)}>
+        <svg {...I}>
+          <path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z" />
+          <path d="M18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z" />
+        </svg>
+      </ToolButton>
 
       {sep}
 
@@ -342,6 +353,9 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
           />
         </>
       )}
+
+      {/* クラウド保存の有無に関わらず使えるので、cloudMapId の条件の外に置く */}
+      {aiOpen && <AiGenerateDialog onClose={() => setAiOpen(false)} />}
     </div>
   );
 }

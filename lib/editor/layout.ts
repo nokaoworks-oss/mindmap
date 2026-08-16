@@ -83,6 +83,8 @@ export function wrapRuns(node: MindNode): RunSeg[][] {
   const runs = getRuns(node);
   const base = nodeBaseFont(node);
   const iconW = node.icon ? base.fontSize * 1.4 : 0;
+  const cbW = node.checkbox !== undefined ? base.fontSize + CHECKBOX_GAP : 0;
+  const wrapW = node.widthOverride ? Math.max(MIN_WIDTH, node.widthOverride) - PADDING_X * 2 - cbW : WRAP_WIDTH;
   const lines: RunSeg[][] = [];
   let cur: RunSeg[] = [];
   let curW = 0;
@@ -91,7 +93,7 @@ export function wrapRuns(node: MindNode): RunSeg[][] {
   const pushChar = (r: TextRun, ch: string) => {
     const fw = fwOf(r);
     const cw = measureLine(ch, base.fontSize, fw);
-    const limit = WRAP_WIDTH - (lines.length === 0 ? iconW : 0);
+    const limit = wrapW - (lines.length === 0 ? iconW : 0);
     if (ch === "\n") { lines.push(cur); cur = []; curW = 0; return; }
     if (curW + cw > limit && cur.length) { lines.push(cur); cur = []; curW = 0; }
     const last = cur[cur.length - 1];
@@ -114,10 +116,12 @@ function wrapNodeText(node: MindNode): string[] {
   const fontSize = node.style?.fontSize ?? 15;
   const fontWeight = node.style?.fontWeight ?? 400;
   const iconW = node.icon ? fontSize * 1.4 : 0;
+  const cbW = node.checkbox !== undefined ? fontSize + CHECKBOX_GAP : 0;
+  const wrapW = node.widthOverride ? Math.max(MIN_WIDTH, node.widthOverride) - PADDING_X * 2 - cbW : WRAP_WIDTH;
   const out: string[] = [];
   const paras = (node.text || " ").split("\n");
   paras.forEach((para, pIdx) => {
-    const limit = WRAP_WIDTH - (pIdx === 0 ? iconW : 0);
+    const limit = wrapW - (pIdx === 0 ? iconW : 0);
     if (measureLine(para, fontSize, fontWeight) <= limit) {
       out.push(para);
       return;
@@ -206,7 +210,8 @@ export function measureNode(node: MindNode): NodeContent {
   // テキストは MAX_WIDTH で制限するが、画像はユーザー倍率で MAX_WIDTH を超えてもよい（最大500%対応）。
   const textBoxW = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.ceil((hasText ? textW : 0) + cbW) + PADDING_X * 2));
   const imgBoxW = imgW > 0 ? Math.ceil(imgW + cbW) + PADDING_X * 2 : 0;
-  const width = Math.max(MIN_WIDTH, textBoxW, imgBoxW);
+  const autoWidth = Math.max(MIN_WIDTH, textBoxW, imgBoxW);
+  const width = node.widthOverride ? Math.max(MIN_WIDTH, node.widthOverride) : autoWidth;
   const textH = hasText ? lines.length * lineH : 0;
   const gap = imgH && textH ? IMG_TEXT_GAP : 0;
   const inner = imgH + gap + textH;
@@ -790,6 +795,10 @@ function subtreeBoundaryIds(sub: PlacedMap): Set<string> {
   return out;
 }
 
+// サブツリーの外形。ノードの矩形だけでなく、子数トグル〇のはみ出しも含める。
+// 〇はノードの外側（横ツリーなら下、マインドマップなら左右）に描かれるため、
+// 含めないと外形が実際より小さくなり、隣のサブツリーと重なる。
+// 特に「展開された子の、末端にある子孫の〇」は親の外形からこぼれやすい。
 function boundsOf(placed: PlacedMap) {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   placed.forEach((p) => {
@@ -797,6 +806,15 @@ function boundsOf(placed: PlacedMap) {
     maxX = Math.max(maxX, p.x + p.width / 2);
     minY = Math.min(minY, p.y - p.height / 2);
     maxY = Math.max(maxY, p.y + p.height / 2);
+    // 〇は子を持つノードにだけ描かれる（MindMapCanvas の描画条件と一致させる）。
+    if (p.node.children.length > 0) {
+      const cx = p.x + p.togglePos.dx;
+      const cy = p.y + p.togglePos.dy;
+      minX = Math.min(minX, cx - TOGGLE_RADIUS);
+      maxX = Math.max(maxX, cx + TOGGLE_RADIUS);
+      minY = Math.min(minY, cy - TOGGLE_RADIUS);
+      maxY = Math.max(maxY, cy + TOGGLE_RADIUS);
+    }
   });
   return { minX, maxX, minY, maxY };
 }

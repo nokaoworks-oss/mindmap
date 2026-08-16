@@ -58,7 +58,7 @@ export function importJSON(file: File): Promise<MindDoc> {
       try {
         const parsed = JSON.parse(String(reader.result));
         if (!parsed || typeof parsed !== "object" || !parsed.root || !parsed.root.id) {
-          throw new Error("マインドマップ形式ではありません");
+          throw new Error("マップ形式ではありません");
         }
         resolve(parsed as MindDoc);
       } catch (e) {

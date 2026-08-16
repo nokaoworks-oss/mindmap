@@ -2,196 +2,433 @@
 
 import { useEffect, useState } from "react";
 
-// Hero mind-map preview that plays two presentation scenes once on load, then
-// settles to a static state (no infinite loops — keeps the page calm and avoids
-// pinning the CPU). Switching scene remounts it (via React key) so its CSS
-// build animations play from the start:
-//   1) AgendaScene — show the table of contents (overview), then drill down into one item
-//   2) FlowScene   — show the current business process, then the improved (shorter) one
-// Keyframe classes (lp-edge / lp-node / lp-detail / lp-rise) are defined in Landing's <style>.
+// Hero mind-map preview. Plays three scenes once on load, then settles on the
+// last one (no infinite loop — keeps the page calm and avoids pinning the CPU).
+// Switching scene remounts it (via React key) so its CSS build animations replay.
+//
+// どのシーンも同じ物語を語る:
+//   1) 打合せ中に、相手の発言をそのまま枝として書き取る（議事録）
+//   2) そのうちの一枝を AI が広げ、言葉にされていなかった中身を補足する
+// 違うのはアプリのどのレイアウトで描くか。エディタの LayoutPicker と同じ形にしてある:
+//   1) 右マップ（map-right）      … 中心から放射、コネクタは曲線
+//   2) 右ツリー ＋ タイムライン(右) … 縦バスから枝、一枝だけ横一列の流れ
+//   3) 組織図(下) ＋ 縦テーブル     … 上から下へバス、一枝だけ格子（コネクタなし・辺を共有）
+// Keyframe classes (lp-edge / lp-node) are defined in Landing's <style>.
 
-const SCENE1_MS = 7000;
+const SCENE_MS = 4500;
+const VB = { w: 580, h: 330 };
+
+// --- 配色（エディタの見た目に合わせる） ---
+const INK = "#3A3D44";
+const LINE = "#C9CCD4";
+const AI_LINE = "#E0BBA8";
+const AI_FILL = "#FBF1EC";
+const AI_STROKE = "#D97757";
+const AI_INK = "#8A4A31";
+// 注釈系の既定色は themes.ts の annotation と同じ（枠で囲む / 要約 / 関連線）。
+const BOUNDARY = "#6366f1";
+const SUMMARY = "#7c3aed";
+const RELATION = "#0891b2";
 
 export default function HeroMindmap() {
   const [scene, setScene] = useState(0);
   useEffect(() => {
-    const t = setTimeout(() => setScene(1), SCENE1_MS);
+    if (scene >= SCENES.length - 1) return; // 最後まで来たら止める（ループしない）
+    const t = setTimeout(() => setScene((s) => s + 1), SCENE_MS);
     return () => clearTimeout(t);
-  }, []);
+  }, [scene]);
 
+  const Scene = SCENES[scene];
   return (
     <div className="rounded-3xl border border-[#ECE9DE] bg-[#F6F7F9] p-3 shadow-[0_20px_60px_-25px_rgba(120,80,50,0.3)]">
-      {scene === 0 ? <AgendaScene key="agenda" /> : <FlowScene key="flow" />}
+      <Scene key={scene} />
     </div>
   );
 }
 
-// Orthogonal rounded connector mirroring the editor's elbow links.
-function elbow(sx: number, sy: number, tx: number, ty: number, busX: number, r = 8) {
-  const d = ty >= sy ? 1 : -1;
-  return `M ${sx} ${sy} H ${busX - r} Q ${busX} ${sy} ${busX} ${sy + d * r} V ${ty - d * r} Q ${busX} ${ty} ${busX + r} ${ty} H ${tx}`;
+// ── 共通パーツ ──────────────────────────────────────────
+
+function Frame({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <svg viewBox={`0 0 ${VB.w} ${VB.h}`} className="h-auto w-full" role="img" aria-label={label}>
+      <defs>
+        <marker id="hero-rel-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill={RELATION} />
+        </marker>
+      </defs>
+      {children}
+    </svg>
+  );
 }
 
-// App-style white map node with an optional ⊖ collapse toggle on its right edge.
-function MapNode({
-  x, y, w, h, label, delay, fontSize = 13, toggle = false,
-}: {
-  x: number; y: number; w: number; h: number; label: string; delay: number; fontSize?: number; toggle?: boolean;
-}) {
-  const cy = y + h / 2;
+// 「枠で囲む」。アプリと同じく、塗りは最背面・破線の枠とラベルは最前面に分けて描く。
+type Box = { x: number; y: number; w: number; h: number };
+
+function BoundaryFill({ x, y, w, h, delay }: Box & { delay: number }) {
   return (
-    <g className="lp-node" style={{ ["--d" as string]: `${delay}s` }}>
-      <rect x={x} y={y} width={w} height={h} rx={9} fill="#FFFFFF" stroke="#D7DAE1" strokeWidth={1.5} />
-      <text x={x + w / 2} y={cy} fill="#3A3D44" fontSize={fontSize} fontWeight={500} textAnchor="middle" dominantBaseline="central">
+    <rect
+      className="lp-fade"
+      style={{ ["--d" as string]: `${delay}s` }}
+      x={x} y={y} width={w} height={h} rx={14}
+      fill={BOUNDARY} fillOpacity={0.07}
+    />
+  );
+}
+
+function BoundaryFrame({ x, y, w, h, label, delay }: Box & { label: string; delay: number }) {
+  return (
+    <g className="lp-fade" style={{ ["--d" as string]: `${delay}s` }}>
+      <rect x={x} y={y} width={w} height={h} rx={14} fill="none" stroke={BOUNDARY} strokeWidth={1.5} strokeDasharray="6 4" />
+      <text x={x + 10} y={y + 14} fill={BOUNDARY} fontSize={13} fontWeight={600}>
         {label}
       </text>
-      {toggle && (
-        <>
-          <circle cx={x + w} cy={cy} r={8} fill="#FFFFFF" stroke="#D7DAE1" strokeWidth={1.5} />
-          <line x1={x + w - 3.5} y1={cy} x2={x + w + 3.5} y2={cy} stroke="#9AA0AB" strokeWidth={1.5} strokeLinecap="round" />
-        </>
-      )}
     </g>
   );
 }
 
-// Scene 1: agenda overview → drill-down into one item.
-function AgendaScene() {
+// 「要約」。まとめた範囲の右側に括弧を出し、その外側にラベルを置く。
+// 括弧の形は computeSummaryBraces と同じ（右へ 16 ふくらむ二次ベジェ、余白 12）。
+function SummaryBrace({
+  x, top, bottom, label, delay,
+}: {
+  x: number; top: number; bottom: number; label: string; delay: number;
+}) {
+  const K = 16; // brace depth
+  const ym = (top + bottom) / 2;
   return (
-    <div className="lp-rise">
-      <svg viewBox="0 0 560 360" className="h-auto w-full" role="img" aria-label="目次の全体像から、ひとつの議題を詳細アジェンダへ掘り下げるイメージ">
-        <g fill="none" stroke="#C9CCD4" strokeWidth={2} strokeLinecap="round">
-          <path className="lp-edge" style={{ ["--d" as string]: ".2s" }} d={elbow(179, 188, 270, 80, 240)} />
-          <path className="lp-edge" style={{ ["--d" as string]: ".35s" }} d={elbow(179, 188, 270, 152, 240)} />
-          <path className="lp-edge" style={{ ["--d" as string]: ".5s" }} d={elbow(179, 188, 270, 224, 240)} />
-          <path className="lp-edge" style={{ ["--d" as string]: ".65s" }} d={elbow(179, 188, 270, 296, 240)} />
-        </g>
-
-        <g className="lp-node" style={{ ["--d" as string]: "0s" }}>
-          <rect x={20} y={165} width={150} height={46} rx={10} fill="#D97757" />
-          <text x={95} y={188} fill="#FFFFFF" fontSize={15} fontWeight={600} textAnchor="middle" dominantBaseline="central">
-            本日のプレゼン
-          </text>
-          <circle cx={170} cy={188} r={8} fill="#FFFFFF" stroke="#E3C3B2" strokeWidth={1.5} />
-          <line x1={166.5} y1={188} x2={173.5} y2={188} stroke="#C2613F" strokeWidth={1.5} strokeLinecap="round" />
-        </g>
-
-        <MapNode x={270} y={58} w={150} h={44} label="1. 現状の課題" delay={0.45} />
-        <MapNode x={270} y={130} w={150} h={44} label="2. 解決策" delay={0.6} toggle />
-        <MapNode x={270} y={202} w={150} h={44} label="3. 導入効果" delay={0.75} />
-        <MapNode x={270} y={274} w={150} h={44} label="4. 今後の計画" delay={0.9} />
-
-        <g className="lp-detail">
-          <g fill="none" stroke="#C9CCD4" strokeWidth={2} strokeLinecap="round">
-            <path d={elbow(429, 152, 468, 121, 446)} />
-            <path d={elbow(429, 152, 468, 165, 446)} />
-            <path d={elbow(429, 152, 468, 209, 446)} />
-          </g>
-          {[
-            { label: "提供価値", y: 104 },
-            { label: "コスト", y: 148 },
-            { label: "導入事例", y: 192 },
-          ].map((d) => (
-            <g key={d.label}>
-              <rect x={468} y={d.y} width={88} height={34} rx={9} fill="#FFFFFF" stroke="#D7DAE1" strokeWidth={1.5} />
-              <text x={512} y={d.y + 17} fill="#3A3D44" fontSize={12} fontWeight={500} textAnchor="middle" dominantBaseline="central">
-                {d.label}
-              </text>
-            </g>
-          ))}
-        </g>
-      </svg>
-    </div>
+    <g className="lp-fade" style={{ ["--d" as string]: `${delay}s` }}>
+      <path
+        d={`M${x},${top} Q${x + K},${top} ${x + K},${ym} Q${x + K},${bottom} ${x},${bottom}`}
+        fill="none"
+        stroke={SUMMARY}
+        strokeWidth={2}
+      />
+      <text x={x + K + 8} y={ym} dominantBaseline="central" fontSize={14} fontWeight={600} fill={SUMMARY}>
+        {label}
+      </text>
+    </g>
   );
 }
 
-// A single step box in the process flow.
-function Step({
-  x, y, label, delay, variant = "plain",
+// 「関連線」。離れたノードどうしを結ぶ点線＋矢印。ラベルは白フチ付きで線の上に置く。
+function Relation({
+  d, label, labelX, labelY, delay,
 }: {
-  x: number; y: number; label: string; delay: number; variant?: "plain" | "problem" | "improved";
+  d: string; label: string; labelX: number; labelY: number; delay: number;
 }) {
-  const w = 92;
-  const h = 44;
-  const fill = variant === "problem" ? "#FCEBEB" : variant === "improved" ? "#FBF1EC" : "#FFFFFF";
-  const stroke = variant === "problem" ? "#E2A0A0" : variant === "improved" ? "#D97757" : "#D7DAE1";
-  const textColor = variant === "problem" ? "#A33A3A" : variant === "improved" ? "#C2613F" : "#3A3D44";
+  return (
+    <g className="lp-fade" style={{ ["--d" as string]: `${delay}s` }}>
+      <path d={d} fill="none" stroke={RELATION} strokeWidth={2} strokeDasharray="6 4" markerEnd="url(#hero-rel-arrow)" />
+      <text
+        x={labelX} y={labelY} textAnchor="middle" dominantBaseline="central"
+        fontSize={12} fontWeight={500} fill={RELATION}
+        stroke="#F6F7F9" strokeWidth={4} paintOrder="stroke" strokeLinejoin="round"
+      >
+        {label}
+      </text>
+    </g>
+  );
+}
+
+// 角丸ノード。tone で 中心 / 通常 / AI 補足 を出し分ける。
+function Node({
+  x, y, w, h, text, delay, tone = "plain", fontSize = 12.5,
+}: {
+  x: number; y: number; w: number; h: number; text: string; delay: number;
+  tone?: "root" | "plain" | "ai"; fontSize?: number;
+}) {
+  const fill = tone === "root" ? AI_STROKE : tone === "ai" ? AI_FILL : "#FFFFFF";
+  const stroke = tone === "root" ? "none" : tone === "ai" ? AI_STROKE : "#D7DAE1";
+  const color = tone === "root" ? "#FFFFFF" : tone === "ai" ? AI_INK : INK;
   return (
     <g className="lp-node" style={{ ["--d" as string]: `${delay}s` }}>
       <rect x={x} y={y} width={w} height={h} rx={9} fill={fill} stroke={stroke} strokeWidth={1.5} />
-      <text x={x + w / 2} y={y + h / 2} fill={textColor} fontSize={13} fontWeight={500} textAnchor="middle" dominantBaseline="central">
-        {label}
+      <text
+        x={x + w / 2}
+        y={y + h / 2}
+        fill={color}
+        fontSize={fontSize}
+        fontWeight={tone === "root" ? 600 : 500}
+        textAnchor="middle"
+        dominantBaseline="central"
+      >
+        {text}
       </text>
-      {variant === "problem" && <circle cx={x + w} cy={y} r={5} fill="#D85A30" />}
     </g>
   );
 }
 
-// Scene 2: current business process → improved (shorter) process.
-function FlowScene() {
-  const arrow = (x1: number, x2: number, y: number, delay: string) => (
-    <path className="lp-edge" style={{ ["--d" as string]: delay }} d={`M ${x1} ${y} H ${x2}`} markerEnd="url(#fa)" />
-  );
+// 2 行の AI 補足ノード（角丸）。
+function AiNode({
+  x, y, w, h, lines, delay,
+}: {
+  x: number; y: number; w: number; h: number; lines: [string, string]; delay: number;
+}) {
   return (
-    <div className="lp-rise">
-      <svg viewBox="0 0 560 360" className="h-auto w-full" role="img" aria-label="現状の業務フローを示し、改善後の短いフローへ整理するイメージ">
-        <defs>
-          <marker id="fa" markerWidth="7" markerHeight="7" refX="5.5" refY="3" orient="auto">
-            <path d="M0 0 L6 3 L0 6 z" fill="#9AA0AB" />
-          </marker>
-          <marker id="fb" markerWidth="8" markerHeight="8" refX="6" refY="3.2" orient="auto">
-            <path d="M0 0 L6.5 3.2 L0 6.4 z" fill="#D97757" />
-          </marker>
-        </defs>
-
-        {/* 現状フロー */}
-        <g className="lp-node" style={{ ["--d" as string]: "0s" }}>
-          <rect x={6} y={96} width={52} height={24} rx={12} fill="#EEECE4" />
-          <text x={32} y={108} fill="#6F6E66" fontSize={12} fontWeight={500} textAnchor="middle" dominantBaseline="central">現状</text>
-        </g>
-        <g fill="none" stroke="#C9CCD4" strokeWidth={2} strokeLinecap="round">
-          {arrow(170, 200, 118, ".25s")}
-          {arrow(292, 322, 118, ".45s")}
-          {arrow(414, 444, 118, ".65s")}
-        </g>
-        <Step x={78} y={96} label="受付" delay={0.1} />
-        <Step x={200} y={96} label="確認" delay={0.3} />
-        <Step x={322} y={96} label="手入力" delay={0.5} variant="problem" />
-        <Step x={444} y={96} label="承認" delay={0.7} />
-
-        {/* 改善の流れ */}
-        <path
-          className="lp-edge"
-          style={{ ["--d" as string]: "2.6s" }}
-          d="M 368 140 C 368 196, 256 178, 256 232"
-          fill="none"
-          stroke="#D97757"
-          strokeWidth={2}
-          strokeDasharray="5 4"
-          markerEnd="url(#fb)"
-        />
-        <g className="lp-node" style={{ ["--d" as string]: "2.7s" }}>
-          <text x={300} y={186} fill="#C2613F" fontSize={12} fontWeight={500} textAnchor="middle" dominantBaseline="central">改善</text>
-        </g>
-
-        {/* 改善後フロー */}
-        <g className="lp-node" style={{ ["--d" as string]: "2.9s" }}>
-          <rect x={6} y={236} width={62} height={24} rx={12} fill="#FBF1EC" />
-          <text x={37} y={248} fill="#C2613F" fontSize={12} fontWeight={500} textAnchor="middle" dominantBaseline="central">改善後</text>
-        </g>
-        <g fill="none" stroke="#C9CCD4" strokeWidth={2} strokeLinecap="round">
-          {arrow(170, 210, 258, "3.0s")}
-          {arrow(302, 342, 258, "3.2s")}
-        </g>
-        <Step x={78} y={236} label="受付" delay={2.9} />
-        <Step x={210} y={236} label="自動処理" delay={3.1} variant="improved" />
-        <Step x={342} y={236} label="承認" delay={3.3} />
-
-        <g className="lp-node" style={{ ["--d" as string]: "3.6s" }}>
-          <rect x={446} y={247} width={100} height={26} rx={13} fill="#FBF1EC" stroke="#D97757" strokeWidth={1.5} />
-          <text x={496} y={260} fill="#C2613F" fontSize={12} fontWeight={500} textAnchor="middle" dominantBaseline="central">2工程を短縮</text>
-        </g>
-      </svg>
-    </div>
+    <g className="lp-node" style={{ ["--d" as string]: `${delay}s` }}>
+      <rect x={x} y={y} width={w} height={h} rx={9} fill={AI_FILL} stroke={AI_STROKE} strokeWidth={1.5} />
+      {lines.map((line, i) => (
+        <text key={line} x={x + 12} y={y + h / 2 - 8 + i * 17} fill={AI_INK} fontSize={11} fontWeight={500} dominantBaseline="central">
+          {line}
+        </text>
+      ))}
+    </g>
   );
+}
+
+// 縦テーブルのセル。角は立てて、隣のセルと辺を共有する（コネクタは引かない）。
+function Cell({
+  x, y, w, h, lines, delay, tone = "ai",
+}: {
+  x: number; y: number; w: number; h: number; lines: string[]; delay: number; tone?: "plain" | "ai";
+}) {
+  const ai = tone === "ai";
+  return (
+    <g className="lp-node" style={{ ["--d" as string]: `${delay}s` }}>
+      <rect x={x} y={y} width={w} height={h} fill={ai ? AI_FILL : "#FFFFFF"} stroke={ai ? AI_STROKE : "#D7DAE1"} strokeWidth={1.5} />
+      {lines.map((line, i) => (
+        <text
+          key={line}
+          x={x + 11}
+          y={y + h / 2 - (lines.length - 1) * 8.5 + i * 17}
+          fill={ai ? AI_INK : INK}
+          fontSize={ai ? 10.5 : 12.5}
+          fontWeight={500}
+          dominantBaseline="central"
+        >
+          {line}
+        </text>
+      ))}
+    </g>
+  );
+}
+
+function Chip({ x, y, w, text, delay }: { x: number; y: number; w: number; text: string; delay: number }) {
+  return (
+    <g className="lp-node" style={{ ["--d" as string]: `${delay}s` }}>
+      <rect x={x} y={y} width={w} height={24} rx={12} fill={AI_FILL} stroke="#E6D8CF" strokeWidth={1} />
+      <text x={x + w / 2} y={y + 12} fill="#C2613F" fontSize={11} fontWeight={500} textAnchor="middle" dominantBaseline="central">
+        {text}
+      </text>
+    </g>
+  );
+}
+
+function AiTag({
+  x, y, delay, anchor = "middle",
+}: {
+  x: number; y: number; delay: number; anchor?: "middle" | "start";
+}) {
+  return (
+    <g className="lp-node" style={{ ["--d" as string]: `${delay}s` }}>
+      <text x={x} y={y} fill="#C2613F" fontSize={11.5} fontWeight={600} textAnchor={anchor}>
+        ✦ AI が補足
+      </text>
+    </g>
+  );
+}
+
+function Edge({ d, delay, ai = false }: { d: string; delay: number; ai?: boolean }) {
+  return (
+    <path
+      className="lp-edge"
+      style={{ ["--d" as string]: `${delay}s` }}
+      d={d}
+      fill="none"
+      stroke={ai ? AI_LINE : LINE}
+      strokeWidth={2}
+      strokeLinecap="round"
+    />
+  );
+}
+
+// 子を持つ印（⊖）。AI が広げた枝に付く。
+function Toggle({ cx, cy, delay }: { cx: number; cy: number; delay: number }) {
+  return (
+    <g className="lp-node" style={{ ["--d" as string]: `${delay}s` }}>
+      <circle cx={cx} cy={cy} r={8} fill="#FFFFFF" stroke={AI_STROKE} strokeWidth={1.5} />
+      <line x1={cx - 3.5} y1={cy} x2={cx + 3.5} y2={cy} stroke="#C2613F" strokeWidth={1.5} strokeLinecap="round" />
+    </g>
+  );
+}
+
+// map-right のコネクタ（曲線）。tree/timeline の直角コネクタと描き分ける。
+const curve = (sx: number, sy: number, tx: number, ty: number) =>
+  `M ${sx} ${sy} C ${(sx + tx) / 2} ${sy}, ${(sx + tx) / 2} ${ty}, ${tx} ${ty}`;
+
+// ── シーン1: 右マップ（map-right） ──────────────────────
+// 中心から放射状に枝が出て、コネクタは曲線。AI は真ん中の枝を広げる。
+function SceneMapRight() {
+  const MID = 165;
+  const root = { x: 14, y: MID - 26, w: 152, h: 52 };
+  const memo = { x: 212, w: 162, h: 44 };
+  const memos = [
+    { cy: 75, text: "月末に一括で作成" },
+    { cy: MID, text: "金額は目視でチェック" },
+    { cy: 255, text: "郵送とPDFが混在" },
+  ];
+  const note = { x: 400, w: 170, h: 56 };
+  const notes: { cy: number; lines: [string, string] }[] = [
+    { cy: 133, lines: ["請求書と受注データを", "1件ずつ突き合わせている"] },
+    { cy: 197, lines: ["件数が多い月末は", "確認が翌営業日にずれる"] },
+  ];
+
+  // 書き取ったメモ 3 本を「枠で囲む」でひとまとまりにする。
+  const box = { x: 198, y: 31, w: 190, h: 260 };
+
+  return (
+    <Frame label="右マップのレイアウトで、請求業務の打合せメモを枠で囲んでまとめ、そのうちの一つを AI が具体的な内容で補足しているイメージ">
+      <BoundaryFill {...box} delay={1.0} />
+      {memos.map((m, i) => (
+        <Edge key={m.text} d={curve(root.x + root.w, MID, memo.x, m.cy)} delay={0.25 + i * 0.2} />
+      ))}
+      {notes.map((n, j) => (
+        <Edge key={n.lines[0]} d={curve(memo.x + memo.w, MID, note.x, n.cy)} delay={1.6 + j * 0.15} ai />
+      ))}
+
+      <Chip x={14} y={101} w={112} text="議事録 ・ 10/2" delay={0.1} />
+      <Node {...root} text="請求業務ヒアリング" delay={0} tone="root" fontSize={13} />
+
+      {memos.map((m, i) => (
+        <Node key={m.text} x={memo.x} y={m.cy - memo.h / 2} w={memo.w} h={memo.h} text={m.text} delay={0.35 + i * 0.2} />
+      ))}
+
+      <BoundaryFrame {...box} label="打合せで出た現状" delay={1.0} />
+
+      <Toggle cx={memo.x + memo.w} cy={MID} delay={1.5} />
+      <AiTag x={note.x + note.w / 2} y={88} delay={1.5} />
+      {notes.map((n, j) => (
+        <AiNode key={n.lines[0]} x={note.x} y={n.cy - note.h / 2} w={note.w} h={note.h} lines={n.lines} delay={1.75 + j * 0.15} />
+      ))}
+    </Frame>
+  );
+}
+
+// ── シーン2: 右ツリー ＋ タイムライン(右) ────────────────
+// 中心の下に縦バスが降り、枝が段に並ぶ。「対応の流れ」の枝だけタイムラインで横一列に伸びる。
+function SceneTreeTimeline() {
+  const root = { x: 14, y: 20, w: 160, h: 44 };
+  const BUS = 42; // 縦バス
+  const kid = { x: 72, w: 168, h: 42 };
+  const kids = [
+    { cy: 96, text: "電話とメールで受付" },
+    { cy: 152, text: "対応の流れ" },
+    { cy: 252, text: "履歴はExcelで管理" },
+  ];
+  const step = { w: 94, h: 42, cy: 152 };
+  const steps = [
+    { x: 266, text: "受付" },
+    { x: 374, text: "一次回答" },
+    { x: 482, text: "クローズ" },
+  ];
+  const note = { x: 280, w: 176, h: 52 };
+  const notes: { cy: number; lines: [string, string] }[] = [
+    { cy: 228, lines: ["担当者ごとに別ファイルで", "全体の傾向が見えない"] },
+    { cy: 288, lines: ["過去の対応を探せず", "同じ質問を調べ直している"] },
+  ];
+
+  return (
+    <Frame label="右ツリーとタイムラインのレイアウトで、問い合わせ対応の打合せメモを段に並べ、離れた工程どうしを関連線で結び、一つのノードを AI が具体的な内容で補足しているイメージ">
+      {/* 右ツリー：中心の下から縦バスが降り、各枝へ横に入る */}
+      <Edge d={`M ${BUS} ${root.y + root.h} V ${kids[kids.length - 1].cy}`} delay={0.2} />
+      {kids.map((k, i) => (
+        <Edge key={k.text} d={`M ${BUS} ${k.cy} H ${kid.x}`} delay={0.35 + i * 0.2} />
+      ))}
+      {/* タイムライン：等間隔の箱を短い横線でつなぐ */}
+      <Edge d={`M ${kid.x + kid.w} ${step.cy} H ${steps[0].x}`} delay={0.95} />
+      {steps.slice(1).map((s, i) => (
+        <Edge key={s.text} d={`M ${steps[i].x + step.w} ${step.cy} H ${s.x}`} delay={1.15 + i * 0.2} />
+      ))}
+      {/* AI 補足 */}
+      {notes.map((n, j) => (
+        <Edge key={n.lines[0]} d={elbow(kid.x + kid.w, kids[2].cy, note.x, n.cy, 262)} delay={1.8 + j * 0.15} ai />
+      ))}
+
+      <Node {...root} text="問い合わせ対応" delay={0} tone="root" fontSize={13} />
+      <Chip x={186} y={35} w={112} text="議事録 ・ 10/9" delay={0.1} />
+
+      {kids.map((k, i) => (
+        <Node key={k.text} x={kid.x} y={k.cy - kid.h / 2} w={kid.w} h={kid.h} text={k.text} delay={0.45 + i * 0.2} />
+      ))}
+      {steps.map((s, i) => (
+        <Node key={s.text} x={s.x} y={step.cy - step.h / 2} w={step.w} h={step.h} text={s.text} delay={1.05 + i * 0.2} fontSize={12} />
+      ))}
+
+      {/* 関連線: 一次回答を挟まず「受付」から直接「クローズ」へ抜ける流れを結ぶ */}
+      <Relation
+        d="M 313 131 Q 421 88, 529 131"
+        label="即日クローズ"
+        labelX={421}
+        labelY={101}
+        delay={1.5}
+      />
+
+      <Toggle cx={kid.x + kid.w} cy={kids[2].cy} delay={1.7} />
+      <AiTag x={note.x + 2} y={196} delay={1.7} anchor="start" />
+      {notes.map((n, j) => (
+        <AiNode key={n.lines[0]} x={note.x} y={n.cy - note.h / 2} w={note.w} h={note.h} lines={n.lines} delay={1.95 + j * 0.15} />
+      ))}
+    </Frame>
+  );
+}
+
+// ── シーン3: 組織図(下) ＋ 縦テーブル ───────────────────
+// 中心から下へバスが伸びて枝が横一列に並ぶ。「数量がずれる」の枝は縦テーブルになり、
+// AI の補足がセルとして積み上がる（テーブルは辺を共有するのでコネクタを引かない）。
+function SceneOrgTable() {
+  // 右端は要約の括弧とラベルに使うので、表は少し左に寄せて幅を詰めてある。
+  const root = { x: 88, y: 28, w: 160, h: 46 };
+  const ROOT_CX = root.x + root.w / 2;
+  const BUS_Y = 100;
+  const ROW_Y = 142;
+  const kid = { x: 14, y: ROW_Y, w: 140, h: 46 };
+  const KID_CX = kid.x + kid.w / 2;
+
+  const head = { x: 190, y: ROW_Y, w: 124, h: 162 }; // 縦テーブルの見出しセル
+  const HEAD_CX = head.x + head.w / 2;
+  const cell = { x: 314, w: 140, h: 54 };
+  const cells: [string, string][] = [
+    ["入出庫の記録が", "その日のうちに入らない"],
+    ["返品分が在庫に", "戻されないことがある"],
+    ["出荷直前に不足が判明し", "急な手配が発生する"],
+  ];
+
+  return (
+    <Frame label="組織図と縦テーブルのレイアウトで、在庫管理の打合せメモを並べ、AI が補足した内容を要約でひとことにまとめているイメージ">
+      {/* 組織図：中心から下へ降り、横バスから各枝へ落とす */}
+      <Edge d={`M ${ROOT_CX} ${root.y + root.h} V ${BUS_Y}`} delay={0.2} />
+      <Edge d={`M ${KID_CX} ${BUS_Y} H ${HEAD_CX}`} delay={0.3} />
+      <Edge d={`M ${KID_CX} ${BUS_Y} V ${ROW_Y}`} delay={0.45} />
+      <Edge d={`M ${HEAD_CX} ${BUS_Y} V ${ROW_Y}`} delay={0.45} />
+
+      <Node {...root} text="在庫管理の要件整理" delay={0} tone="root" fontSize={13} />
+      <Chip x={310} y={39} w={116} text="議事録 ・ 10/16" delay={0.1} />
+
+      <Node {...kid} text="棚卸は月次で実施" delay={0.55} />
+      {/* 縦テーブル：見出しセルが行数ぶんの高さを持ち、右に子セルが積む */}
+      <Cell {...head} lines={["数量がずれる"]} delay={0.65} tone="plain" />
+      <AiTag x={cell.x + cell.w / 2} y={134} delay={1.5} />
+      {cells.map((lines, i) => (
+        <Cell key={lines[0]} x={cell.x} y={ROW_Y + i * cell.h} w={cell.w} h={cell.h} lines={lines} delay={1.6 + i * 0.15} />
+      ))}
+
+      {/* 要約：AI が並べた 3 つを、ひとことにまとめ直す */}
+      <SummaryBrace
+        x={cell.x + cell.w + 12}
+        top={ROW_Y}
+        bottom={ROW_Y + cells.length * cell.h}
+        label="記録の遅れ"
+        delay={2.1}
+      />
+    </Frame>
+  );
+}
+
+const SCENES = [SceneMapRight, SceneTreeTimeline, SceneOrgTable];
+
+// Orthogonal rounded connector mirroring the editor's elbow links.
+function elbow(sx: number, sy: number, tx: number, ty: number, busX: number, r = 8) {
+  if (Math.abs(ty - sy) < r * 2) return `M ${sx} ${sy} H ${tx}`; // 高さがほぼ同じなら直線
+  const d = ty >= sy ? 1 : -1;
+  return `M ${sx} ${sy} H ${busX - r} Q ${busX} ${sy} ${busX} ${sy + d * r} V ${ty - d * r} Q ${busX} ${ty} ${busX + r} ${ty} H ${tx}`;
 }

@@ -38,6 +38,7 @@ export interface MindNode {
   offset?: { dx: number; dy: number }; // manual drag offset applied to this node's whole subtree
   image?: { src: string; w: number; h: number; scale?: number }; // embedded image (data URL) shown above the text。scale=表示倍率(既定1)
   url?: string; // 外部リンク URL。設定するとノード右側に🔗アイコン表示、クリックで新規タブで開く
+  widthOverride?: number; // ユーザーがドラッグで設定した横幅（省略時は自動計算）
   children: MindNode[];
 }
 

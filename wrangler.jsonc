@@ -11,6 +11,9 @@
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
+  // AI によるマップ生成（app/api/ai/generate）。無料枠は 10,000 Neurons/日。
+  // 超過＝課金を防ぐガードはアプリ側（lib/ai/budget.ts + migration 0009）にある。
+  "ai": { "binding": "AI" },
   // 未認証で叩ける公開APIの乱発（Denial of Wallet/可用性）を、isolate 横断で実効的に抑止する。
   // インメモリ制限はインスタンス毎で無効化するため、エッジのネイティブ Rate Limiting を使う。
   "ratelimits": [

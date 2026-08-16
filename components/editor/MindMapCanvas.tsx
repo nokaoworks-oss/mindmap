@@ -309,6 +309,8 @@ export default function MindMapCanvas({
   const dropInfoRef = useRef<DropInfo | null>(null);
   // dragging the resize handle on a node's image (changes node.image.scale)
   const imgResize = useRef<{ kind: "node" | "callout"; id: string; sx: number; scale0: number; baseW: number; active: boolean } | null>(null);
+  // dragging a node's right-edge handle to resize width
+  const nodeWidthResize = useRef<{ id: string; sx: number; startW: number; active: boolean } | null>(null);
   // dragging a relation's curve control handle to adjust its angle
   const relDrag = useRef<
     | { id: string; kind: "bend"; midX: number; midY: number; active: boolean }
@@ -428,6 +430,14 @@ export default function MindMapCanvas({
   // global pointer move/up so drags keep working outside elements
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
+      if (nodeWidthResize.current) {
+        const wr = nodeWidthResize.current;
+        if (!wr.active) { wr.active = true; beginInteraction(); }
+        const dx = (e.clientX - wr.sx) / vpRef.current.scale;
+        const next = Math.max(60, Math.round(wr.startW + dx));
+        useMapStore.getState().setNodeWidth(wr.id, next);
+        return;
+      }
       if (imgResize.current) {
         const ir = imgResize.current;
         if (!ir.active) { ir.active = true; beginInteraction(); }
@@ -513,6 +523,10 @@ export default function MindMapCanvas({
       }
     };
     const onUp = () => {
+      if (nodeWidthResize.current) {
+        nodeWidthResize.current = null;
+        return;
+      }
       if (imgResize.current) {
         imgResize.current = null; // beginInteraction で履歴は1ステップ済み
         return;
@@ -975,6 +989,24 @@ export default function MindMapCanvas({
                     fill="none"
                     stroke="#7dd3fc"
                     strokeWidth={1.5}
+                  />
+                )}
+                {/* ノード幅リサイズハンドル（選択時に右端中央に表示） */}
+                {selected && st.shape !== "underline" && (
+                  <rect
+                    x={x + n.width - 3}
+                    y={n.y - 10}
+                    width={6}
+                    height={20}
+                    rx={2}
+                    fill="#ffffff"
+                    stroke="#3b82f6"
+                    strokeWidth={1.5}
+                    style={{ cursor: "ew-resize" }}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      nodeWidthResize.current = { id: n.id, sx: e.clientX, startW: n.width, active: false };
+                    }}
                   />
                 )}
                 {/* drop-as-child の対象親ノードを緑の破線で囲む（どの親に紐づくか明示） */}

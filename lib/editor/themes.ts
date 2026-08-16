@@ -4,7 +4,7 @@ export const THEMES: MindTheme[] = [
   {
     id: "classic",
     name: "Classic",
-    canvasBackground: "#f7f8fa",
+    canvasBackground: "#ffffff",
     rootStyle: { background: "#2563eb", color: "#ffffff", fontSize: 18, fontWeight: 700, shape: "rounded" },
     nodeStyle: { background: "#ffffff", color: "#1f2937", border: "#d1d5db", fontSize: 15, shape: "rounded" },
     // default: every branch uses the same neutral border so the map looks unified.

@@ -5,7 +5,7 @@ import type { LayoutType } from "@/lib/editor/types";
 
 export const LAYOUT_GROUPS: { group: string; items: { value: LayoutType; label: string }[] }[] = [
   {
-    group: "マインドマップ",
+    group: "マップ",
     items: [
       { value: "map-right", label: "右マップ" },
       { value: "map-left", label: "左マップ" },

@@ -67,7 +67,7 @@ export async function POST(req: Request) {
     .from("mindmaps")
     .insert({
       owner_id: user.id,
-      title: clampTitle(body.title ?? "無題のマインドマップ"),
+      title: clampTitle(body.title ?? "無題のマップ"),
       doc: body.doc ?? { version: 1, root: { id: "root", text: "Central Topic", children: [] } },
     })
     .select("id")

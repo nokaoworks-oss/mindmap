@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "DepsMind — アイデアを整理するマインドマップツール",
-  description: "ブラウザだけで使える、シンプルで美しいマインドマップ作成ツール。",
+  title: "DepsMind — 顧客の業務を、その場で構造にする",
+  description:
+    "打合せで聞き取った内容を、聞きながら構造に起こす。FDE（フォワードデプロイドエンジニア）のための業務整理ツール。ブラウザだけで、インストール不要。",
 };
 
 export default function RootLayout({
