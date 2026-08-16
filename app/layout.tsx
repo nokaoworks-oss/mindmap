@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "DepsMind — 顧客の業務を、その場で構造にする",
+  title: "DepsMind — 業務を構造化するツール",
   description:
-    "打合せの最中に、聞いた話をそのまま図にする。認識のズレをその場で潰して、二度目のヒアリングをなくす。顧客の業務を聞き取って形にする人のための整理ツール。ブラウザだけで、インストール不要。",
+    "事実をいくら集めても、つながりが見えなければ理解にはなりません。思考を構造化することで、自分と相手との理解の違いに気づき、全体像が掴めます。業務ヒアリングの整理から要件定義、引き継ぎ資料まで。ブラウザだけで、インストール不要。",
 };
 
 export default function RootLayout({

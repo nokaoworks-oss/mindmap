@@ -4,7 +4,13 @@ import { requireUser } from "@/lib/api/auth";
 import { planFor, aiLimitFor } from "@/lib/plans";
 import { serverError } from "@/lib/api/limits";
 import { rateLimit, tooManyRequests } from "@/lib/api/ratelimit";
-import { AI_DAILY_REQUEST_BUDGET, MAX_REFERENCE_CHARS, MAX_USER_INPUT_CHARS } from "@/lib/ai/budget";
+import {
+  AI_DAILY_NEURON_BUDGET,
+  AI_DAILY_REQUEST_BUDGET,
+  AI_FREE_SHARE,
+  MAX_REFERENCE_CHARS,
+  MAX_USER_INPUT_CHARS,
+} from "@/lib/ai/budget";
 import { generateMap, AiUnavailableError, AiFormatError } from "@/lib/ai/generate";
 
 // POST: テーマからマインドマップの構造を生成する。
@@ -61,7 +67,10 @@ export async function POST(req: Request) {
   const admin = createAdminClient();
   const { data: consumed, error: consumeError } = await admin.rpc("ai_try_consume", {
     p_user: user.id,
+    p_neuron_budget: AI_DAILY_NEURON_BUDGET,
     p_day_budget: AI_DAILY_REQUEST_BUDGET,
+    p_is_pro: plan.id === "pro",
+    p_free_share: AI_FREE_SHARE,
     p_period: limit.period,
     p_limit: limit.count,
   });
@@ -82,14 +91,15 @@ export async function POST(req: Request) {
         { status: 503 }
       );
     }
-    const periodLabel = limit.period === "day" ? "1日" : "1ヶ月";
+    const periodLabel =
+      limit.period === "day" ? "1日あたり" : limit.period === "month" ? "1ヶ月あたり" : "お試しで";
     return NextResponse.json(
       {
         error: "PLAN_LIMIT",
         message:
           plan.id === "pro"
-            ? `AI生成は${periodLabel}あたり${limit.count}回までです。`
-            : `無料プランのAI生成は${periodLabel}あたり${limit.count}回までです。Proプランなら1日10回使えます。`,
+            ? `AI生成は${periodLabel}${limit.count}回までです。`
+            : `無料プランのAI生成は${periodLabel}${limit.count}回までです。Proプランなら1日10回使えます。`,
         used: res?.used,
         limit: res?.limit,
       },

@@ -27,7 +27,7 @@ const FAQ: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: "無料プランのまま使い続けられますか？",
-    a: "はい。無料プランに期限はありません。2つのマップと、月2回までの AI 生成をずっと無料で使えます。",
+    a: "はい。無料プランに期限はありません。2つのマップをずっと無料で使えます。AI 生成はお試しとして2回まで利用できます（回数のリセットはありません）。",
   },
   {
     q: "支払い方法は何が使えますか？",
@@ -39,7 +39,7 @@ const FAQ: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: "AI 生成では何ができますか？",
-    a: "選択しているノードの下に、主要・サブ・詳細の3階層を生成します。手元の資料ファイルを添えると、その内容を踏まえて生成します（対応形式はアップロード画面で確認できます）。Free は月2回、Pro は1日10回まで利用できます。",
+    a: "選択しているノードの下に、主要・サブ・詳細の3階層を生成します。手元の資料ファイルを添えると、その内容を踏まえて生成します（対応形式はアップロード画面で確認できます）。Free はお試しで2回まで、Pro は1日10回まで利用できます。",
   },
   {
     q: "顧客の業務情報を入力しても大丈夫ですか？",
@@ -122,16 +122,17 @@ export default function Landing() {
           {/* Copy */}
           <div className="lp-rise">
             {/* ファーストビューは「何のツールか」が一目で分かることが最優先。
-                見出しは便益（避けたい出来事）で引き、カテゴリはその上に一行で置く。 */}
-            <p className="text-sm font-semibold tracking-wide text-accent-hover">業務ヒアリング支援ツール</p>
+                打合せに限定した書き方をすると利用シーンが狭く見えるので、
+                ラベル・見出し・本文とも場面を特定しない言い方にしてある。 */}
+            <p className="text-sm font-semibold tracking-wide text-accent-hover">業務を構造化するツール</p>
             <h1 className="mt-3 text-4xl font-bold leading-tight tracking-tight sm:text-5xl">
-              <span className="text-accent">二度目のヒアリング</span>を、<br className="hidden sm:block" />
-              なくす。
+              考えがまとまらないのは、<br className="hidden sm:block" />
+              <span className="text-accent">構造</span>がないから。
             </h1>
             <p className="mt-5 max-w-md text-lg leading-relaxed text-body">
-              打合せの最中に、聞いた話をそのまま図にする。画面を相手に見せれば
-              「そこは違う」とその場で直してもらえるので、
-              <span className="text-ink">認識のズレを持ち帰らずに済みます</span>。
+              事実をいくら集めても、つながりが見えなければ理解にはなりません。
+              思考を構造化することで、自分と相手との理解の違いに気づき、
+              <span className="text-ink">全体像が掴めます</span>。
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <Link
@@ -226,7 +227,7 @@ export default function Landing() {
             {[
               { title: "選んだノードの下に足す", body: "既存のノードには手を加えません。今いる場所から、必要な分だけ広げられます。" },
               { title: "手元の資料を根拠にできる", body: "打合せ資料や仕様書をそのまま添付。中身を読み取って、それを踏まえた内容を生成します。" },
-              { title: "Free でも試せる", body: "無料プランで月2回。使い込むなら Pro で1日10回まで。" },
+              { title: "Free でも試せる", body: "無料プランでお試し2回。使い込むなら Pro で1日10回まで。" },
             ].map((f) => (
               <div key={f.title} className="rounded-2xl border border-line bg-white p-6">
                 <h3 className="font-semibold text-ink">{f.title}</h3>

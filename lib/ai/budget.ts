@@ -70,27 +70,33 @@ const USABLE_NEURONS = FREE_NEURONS_PER_DAY * 0.8;
 // 「リクエスト数 × 最悪消費」が実際の消費を下回り、ガードが破れる）。
 export const MAX_ATTEMPTS_PER_REQUEST = 2;
 
-// 1 回の推論呼び出しの最悪 Neuron 消費。
-const WORST_CASE_NEURONS_PER_CALL =
-  (MAX_INPUT_TOKENS / 1_000_000) * NEURONS_PER_M_INPUT +
-  (MAX_OUTPUT_TOKENS / 1_000_000) * NEURONS_PER_M_OUTPUT;
+// 参考: 最悪ケースの Neuron 消費（もう予算計算には使っていない）。
+//   1 回の推論 = 5,900/1e6 × 18,182 + 4,000/1e6 × 27,273 ≒ 216
+//   1 リクエスト = 216 × リトライ 2 回 ≒ 433
+// 以前はこれで割って 1 日 18 回に制限していたが、実測 32〜58 Neurons とは
+// 7〜13 倍の開きがあり、無料枠を大きく余らせていた。
+// 現在は下の Neuron ゲートが実測で締めるので、この見積りに頼らない。
 
-// 1 リクエスト（＝ユーザーの生成 1 回）の最悪 Neuron 消費。
-const WORST_CASE_NEURONS_PER_REQUEST =
-  WORST_CASE_NEURONS_PER_CALL * MAX_ATTEMPTS_PER_REQUEST;
+// 課金ガードの本体は「実測 Neuron の累計」。ai_daily_budget.neurons がこの値に達したら
+// 以降の生成を止める（migration 0010）。見積りではなく実測で締めるので、
+// トークン見積りが外れてもガードは破れない。
+export const AI_DAILY_NEURON_BUDGET = USABLE_NEURONS;
 
-// 全体の 1 日あたり許可リクエスト数（課金ガード本体）。
-// 現行設定(medium, max_tokens 4000, 入力上限 5900)では 8,000 / (216.4 × 2) ≒ 18。
-// 参考資料を貼らない生成は実際にはこの半分以下しか消費しないが、ガードは
-// 「毎回上限まで使い、毎回リトライする」最悪ケースで見積もっている。
-// これは「毎回 max_tokens を使い切り、かつ毎回リトライする」という最悪ケースの計算。
-// 実測は 1 回 32〜58 Neurons（詳細を厚くしても 100 前後の見込み）なので、
-// 実際に 34 回使っても 2,000〜3,400 Neurons 程度に収まる。
-// 実測 Neuron は ai_daily_budget.neurons に記録しているので、
-// 運用実績を見て USABLE_NEURONS の比率を上げれば安全に増やせる。
+// 回数ゲートは、Neuron ゲートに届く前の粗いフィルタ。
+// 最悪ケース（毎回 max_tokens を使い切り、毎回リトライ）で割ると 18 回にしかならないが、
+// 実測は 1 回 32〜58 Neurons で、見積り 433 とは 7〜13 倍の開きがある。
+// 実測にリトライ分の余裕を足した 120 で割って、回数の上限を決める。
+// ここを多めに見ても、実際の消費が想定を超えれば上の Neuron ゲートが先に止める。
+const TYPICAL_MAX_NEURONS_PER_REQUEST = 120;
+
 export const AI_DAILY_REQUEST_BUDGET = Math.floor(
-  USABLE_NEURONS / WORST_CASE_NEURONS_PER_REQUEST
+  USABLE_NEURONS / TYPICAL_MAX_NEURONS_PER_REQUEST
 );
+
+// 無料プランが使える全体枠の割合。残りは有料ユーザーのために空けておく。
+// これが無いと、無料ユーザーの生成が全体枠を食い潰して Pro が使えなくなる
+// （Pro は「必ず使える」ことが課金の根拠なので、そこを他人に左右させない）。
+export const AI_FREE_SHARE = 0.3;
 
 // 実測トークン数から Neuron 消費を求める（観測記録用）。
 export function neuronsFor(inputTokens: number, outputTokens: number): number {

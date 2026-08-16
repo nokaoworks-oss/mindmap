@@ -10,8 +10,13 @@ export interface PlanLimits {
   canImport: boolean;
   canShare: boolean;
   canUseHistory: boolean;
-  // AI 生成の利用上限。プランごとに集計期間が違う（Free は月次、Pro は日次）。
-  aiLimit: { period: "day" | "month"; count: number };
+  // AI 生成の利用上限。プランごとに集計期間が違う。
+  //   day   … その日の回数（Pro）
+  //   month … 当月の合計
+  //   once  … アカウント通算（＝お試し。月次リセットしない）
+  // Free を once にしているのは、月次だと無料ユーザー数に比例して全体負荷が増え続け、
+  // 有料ユーザーの枠を圧迫するため（負荷を新規登録数だけに比例させる）。
+  aiLimit: { period: "day" | "month" | "once"; count: number };
   priceLabel: string;
 }
 
@@ -30,7 +35,7 @@ export const PLANS: Record<PlanId, PlanLimits> = {
     canImport: false,
     canShare: false,
     canUseHistory: false,
-    aiLimit: { period: "month", count: 2 },
+    aiLimit: { period: "once", count: 2 },
     priceLabel: "¥0",
   },
   pro: {
@@ -50,7 +55,9 @@ export const PLANS: Record<PlanId, PlanLimits> = {
 // AI 生成の上限を人が読む形にする（料金ページと LP の料金表で共用）。
 export function aiLimitLabel(p: PlanLimits): string {
   const { period, count } = p.aiLimit;
-  return period === "day" ? `1日${count}回` : `月${count}回`;
+  if (period === "day") return `1日${count}回`;
+  if (period === "month") return `月${count}回`;
+  return `お試し${count}回`;
 }
 
 export function planFor(plan: string | null | undefined): PlanLimits {
@@ -93,7 +100,7 @@ export function canUseHistory(plan: PlanLimits): boolean {
 // 注意: これはあくまで「プランの出し分け」であって課金ガードではない。
 // 実費（Workers AI の無料枠超過）を防いでいるのは lib/ai/budget.ts の全体予算で、
 // そちらは開発中も本番も一切無効化されない。
-export function aiLimitFor(plan: PlanLimits): { period: "day" | "month"; count: number } {
+export function aiLimitFor(plan: PlanLimits): PlanLimits["aiLimit"] {
   if (PLAN_LIMITS_DISABLED) return { period: "day", count: 1000 };
   return plan.aiLimit;
 }
