@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMapStore, type GeneratedItem } from "@/lib/store/mapStore";
 // 定数のみのモジュールなのでクライアントから import してよい（サーバー専用の依存は無い）。
 import { MAX_REFERENCE_CHARS } from "@/lib/ai/budget";
+import { REFERENCE_ACCEPT } from "@/lib/ai/referenceFormats";
 
 type Tree = {
   root: string;
@@ -140,13 +141,13 @@ export default function AiGenerateDialog({ onClose }: { onClose: () => void }) {
               type="file"
               className="hidden"
               disabled={busy || extracting}
-              accept=".pdf,.docx,.doc,.xlsx,.xls,.pptx,.odt,.ods,.csv,.html,.htm,.xml,.txt,.md,.json"
+              accept={REFERENCE_ACCEPT}
               onChange={onPickFile}
             />
             {extracting ? <Spinner /> : <span>📎</span>}
             {extracting ? "読み込み中…" : "ファイルから読み込む"}
           </label>
-          <span className="ml-2 text-[11px] text-gray-400">PDF / Word / Excel / PowerPoint / テキスト</span>
+          <span className="ml-2 text-[11px] text-gray-400">主な文書・表計算・テキスト形式に対応</span>
 
           <textarea
             value={reference}

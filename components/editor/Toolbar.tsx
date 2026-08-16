@@ -88,7 +88,7 @@ export default function Toolbar({ presenceCount = 0 }: ToolbarProps = {}) {
 
   // プラン制限（Free は インポート・エクスポート・共有・履歴 が不可）。
   const me = useUserPlan();
-  const exportAllowed = canExport(me.plan, "png") || canExport(me.plan, "pdf") || canExport(me.plan, "json");
+  const exportAllowed = (["png", "pdf", "json", "md"] as const).some((f) => canExport(me.plan, f));
   const importAllowed = canImport(me.plan);
   const shareAllowed = canShare(me.plan);
   const historyAllowed = canUseHistory(me.plan);

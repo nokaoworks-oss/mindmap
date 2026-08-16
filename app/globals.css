@@ -12,6 +12,69 @@
   --font-mono: Consolas, "Courier New", monospace;
 }
 
+/* ── サイトのテーマカラー（LP / 料金ページ） ─────────────────────────
+   スカイブルー → ペリウィンクル → ピンクのグラデーションを基調にする。
+   黒は使わない。いちばん濃い文字も、黒ではなく深いネイビーバイオレット。
+   色を変えるときはここだけを直す（以前は 33 個の HEX が各コンポーネントに
+   直書きされていて、変更のたびに塗り残しが出ていた）。
+
+   パステルは彩度が高いほど文字が読めなくなるので、役割を分けてある:
+     - 面   … グラデーションそのもの（淡い）
+     - 文字 … 同じ色相を大きく暗くしたもの（コントラストを確保）      */
+@theme {
+  /* ── ブランドのグラデーション ────────────────────────────
+     スカイブルー → ペリウィンクル → ピンクの 3 色を、色相はそのままに
+     3 段階の濃さで持つ。使う面ごとに濃さだけを選び、向き（上→下）と
+     停止位置（.brand-gradient-* が持つ）は全面で共通にしてある。
+       tint … ページ全体（濃い文字を載せる）
+       base … 強調パネル（濃い文字を載せる）
+       deep … アイコン（白文字を載せるので、いちばん濃い） */
+  --color-sky-tint: #c3dcf7;
+  --color-peri-tint: #d4cdee;
+  --color-blush-tint: #f9d4e3;
+
+  --color-sky: #8fc6ee;
+  --color-peri: #b7b1e2;
+  --color-blush: #f7bed3;
+
+  --color-sky-deep: #2e74be;
+  --color-peri-deep: #5a4fb0;
+  --color-blush-deep: #c33c6e;
+
+  /* 面 */
+  --color-paper: #fbfcfe;        /* ページ背景（青みのオフホワイト） */
+  --color-paper-alt: #f1f5fb;    /* 交互配置のセクション背景 */
+  --color-line: #e4eaf3;         /* 枠線 */
+  --color-line-strong: #d3dbea;  /* 枠線（ボタンなど、少し強い） */
+  --color-hover: #eef3fa;        /* 淡いホバー面 */
+
+  /* 文字（黒は使わない） */
+  /* 背景がグラデーションで色付くぶん、白地のときより濃くしてある。
+     カッコ内は、いちばん濃くなる中間（peri-tint）の上での比。 */
+  --color-ink: #262b52;          /* 見出し（8.8:1）。深いネイビーバイオレット */
+  --color-body: #3a4066;         /* 本文（6.6:1） */
+  --color-muted: #4a5072;        /* 補助テキスト（5.2:1） */
+  --color-faint: #7c82a6;        /* プレースホルダ・「—」など装飾寄り */
+
+  /* アクセント（グラデーション中央のペリウィンクルを、読める濃さまで落としたもの） */
+  --color-accent: #5952c8;       /* CTA・リンク */
+  --color-accent-hover: #4841ac;
+  --color-accent-soft: #eeeefc;  /* アクセントの淡色面 */
+  --color-accent-line: #c8c6f3;  /* 淡色面の枠線・AI コネクタ */
+  --color-accent-ink: #3b3596;   /* 淡色面の上に載る文字 */
+
+  /* 強調パネル（旧・黒帯）。淡いグラデーションの上に濃い文字を載せる */
+  --color-panel-ink: #262b52;
+  --color-panel-body: #454b76;
+  --color-panel-accent: #3b3596;
+
+  /* 図（エディタの見た目に合わせる中立色。テーマを変えても動かさない） */
+  --color-canvas: #f6f7f9;
+  --color-node-line: #d7dae1;
+  --color-node-ink: #3a3d44;
+  --color-connector: #c9ccd4;
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     --background: #0a0a0a;
@@ -40,4 +103,49 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: "Segoe UI", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
+}
+
+/* スクロール全体をひと続きのグラデーションにする。
+   `background-attachment: local` にすると、背景の基準がビューポートではなく
+   スクロール可能な領域全体になるので、ページの先頭から末尾にかけて 1 回だけ
+   色が流れる（各セクションで区切らず、途切れさせない）。 */
+/* ブランドのグラデーションは、向き（上→下）と停止位置（0 / 35% / 88%）を
+   全面で共通にする。ピンク寄りの配分にするため、中間色を上に寄せ、
+   ピンクを 88% で立ち上げきっている。違うのは濃さ（tint / base / deep）だけ。 */
+
+/* ページ全体。`background-attachment: local` にすると、背景の基準がビューポート
+   ではなくスクロール可能な領域全体になるので、先頭から末尾にかけて 1 回だけ
+   色が流れる（各セクションで区切らず、途切れさせない）。 */
+.page-gradient {
+  background-image: linear-gradient(
+    to bottom,
+    var(--color-sky-tint) 0%,
+    var(--color-peri-tint) 35%,
+    var(--color-blush-tint) 88%
+  );
+  background-attachment: local;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+
+/* 強調パネル（旧・黒帯）。原色のまま使い、濃い文字を載せる。 */
+.brand-panel {
+  background-image: linear-gradient(
+    to bottom,
+    var(--color-sky) 0%,
+    var(--color-peri) 35%,
+    var(--color-blush) 88%
+  );
+}
+
+/* ロゴマーク（D）。サイトの色そのもの（base = パネルと同じ濃さ）を使う。
+   淡いので白抜きでは文字が消える。「D」は ink（濃い文字）で載せること。
+   ink はこの面のいちばん濃い箇所でも 7.4:1、いちばん淡い箇所で 8.6:1。 */
+.brand-mark {
+  background-image: linear-gradient(
+    to bottom,
+    var(--color-sky) 0%,
+    var(--color-peri) 35%,
+    var(--color-blush) 88%
+  );
 }

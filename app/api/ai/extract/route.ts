@@ -4,22 +4,14 @@ import { serverError } from "@/lib/api/limits";
 import { rateLimit, tooManyRequests } from "@/lib/api/ratelimit";
 import { MAX_REFERENCE_CHARS } from "@/lib/ai/budget";
 import { extractPptxText } from "@/lib/ai/pptx";
+import { PPTX_EXT, TEXT_EXT, TO_MARKDOWN_EXT } from "@/lib/ai/referenceFormats";
 
 // アップロードできるファイルサイズ上限。Worker のメモリと CPU 時間を守るための値で、
 // 参考資料は最終的に MAX_REFERENCE_CHARS まで切り詰めるので大きくする意味は薄い。
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 
-// Workers AI の toMarkdown が扱える形式のうち、このアプリで受け付けるもの。
-// 画像は toMarkdown が物体検出・要約に AI モデルを使い Neuron を消費するため除外する
-// （無料枠を生成そのものに使いたい）。
-const TO_MARKDOWN_EXT = [
-  ".pdf",
-  ".docx", ".doc",
-  ".xlsx", ".xls",
-  ".odt", ".ods",
-  ".csv", ".html", ".htm", ".xml", ".numbers",
-];
-const TEXT_EXT = [".txt", ".md", ".json"];
+// 受け付ける形式の定義は lib/ai/referenceFormats.ts に集約している
+// （ファイル選択ダイアログの accept と共有するため）。
 
 type ToMarkdownResult = { format?: string; data?: string; error?: string };
 type AiBinding = {
@@ -73,7 +65,7 @@ export async function POST(req: Request) {
   try {
     let text = "";
 
-    if (ext === ".pptx") {
+    if (ext === PPTX_EXT) {
       // toMarkdown は .pptx 非対応なので自前で取り出す（PPTX は ZIP、本文は <a:t>）。
       text = await extractPptxText(await file.arrayBuffer());
     } else if (TEXT_EXT.includes(ext)) {

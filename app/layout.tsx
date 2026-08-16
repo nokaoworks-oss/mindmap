@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "DepsMind — 顧客の業務を、その場で構造にする",
   description:
-    "打合せで聞き取った内容を、聞きながら構造に起こす。FDE（フォワードデプロイドエンジニア）のための業務整理ツール。ブラウザだけで、インストール不要。",
+    "打合せの最中に、聞いた話をそのまま図にする。認識のズレをその場で潰して、二度目のヒアリングをなくす。顧客の業務を聞き取って形にする人のための整理ツール。ブラウザだけで、インストール不要。",
 };
 
 export default function RootLayout({

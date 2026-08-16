@@ -4,7 +4,8 @@ export interface PlanLimits {
   id: PlanId;
   name: string;
   maxMaps: number;          // -1 = unlimited
-  exportFormats: ("png" | "pdf" | "json")[];
+  // 書き出せる形式。画面では列挙せず「対応 / —」で見せる（形式を足しても文言を直さずに済む）。
+  exportFormats: ("png" | "pdf" | "json" | "md")[];
   themes: "limited" | "all";
   canImport: boolean;
   canShare: boolean;
@@ -36,7 +37,7 @@ export const PLANS: Record<PlanId, PlanLimits> = {
     id: "pro",
     name: "Pro",
     maxMaps: -1,
-    exportFormats: ["png", "pdf", "json"],
+    exportFormats: ["png", "pdf", "json", "md"],
     themes: "all",
     canImport: true,
     canShare: true,
@@ -68,7 +69,7 @@ export function canCreateMap(plan: PlanLimits, currentCount: number): boolean {
   return plan.maxMaps === -1 || currentCount < plan.maxMaps;
 }
 
-export function canExport(plan: PlanLimits, format: "png" | "pdf" | "json"): boolean {
+export function canExport(plan: PlanLimits, format: PlanLimits["exportFormats"][number]): boolean {
   if (PLAN_LIMITS_DISABLED) return true;
   return plan.exportFormats.includes(format);
 }

@@ -19,12 +19,12 @@ const SCENE_MS = 4500;
 const VB = { w: 580, h: 330 };
 
 // --- 配色（エディタの見た目に合わせる） ---
-const INK = "#3A3D44";
-const LINE = "#C9CCD4";
-const AI_LINE = "#E0BBA8";
-const AI_FILL = "#FBF1EC";
-const AI_STROKE = "#D97757";
-const AI_INK = "#8A4A31";
+const INK = "var(--color-node-ink)";
+const LINE = "var(--color-connector)";
+const AI_LINE = "var(--color-accent-line)";
+const AI_FILL = "var(--color-accent-soft)";
+const AI_STROKE = "var(--color-accent)";
+const AI_INK = "var(--color-accent-ink)";
 // 注釈系の既定色は themes.ts の annotation と同じ（枠で囲む / 要約 / 関連線）。
 const BOUNDARY = "#6366f1";
 const SUMMARY = "#7c3aed";
@@ -40,7 +40,7 @@ export default function HeroMindmap() {
 
   const Scene = SCENES[scene];
   return (
-    <div className="rounded-3xl border border-[#ECE9DE] bg-[#F6F7F9] p-3 shadow-[0_20px_60px_-25px_rgba(120,80,50,0.3)]">
+    <div className="rounded-3xl border border-line bg-canvas p-3 shadow-[0_20px_60px_-25px_rgba(70,75,120,0.3)]">
       <Scene key={scene} />
     </div>
   );
@@ -122,7 +122,7 @@ function Relation({
       <text
         x={labelX} y={labelY} textAnchor="middle" dominantBaseline="central"
         fontSize={12} fontWeight={500} fill={RELATION}
-        stroke="#F6F7F9" strokeWidth={4} paintOrder="stroke" strokeLinejoin="round"
+        stroke="var(--color-canvas)" strokeWidth={4} paintOrder="stroke" strokeLinejoin="round"
       >
         {label}
       </text>
@@ -138,7 +138,7 @@ function Node({
   tone?: "root" | "plain" | "ai"; fontSize?: number;
 }) {
   const fill = tone === "root" ? AI_STROKE : tone === "ai" ? AI_FILL : "#FFFFFF";
-  const stroke = tone === "root" ? "none" : tone === "ai" ? AI_STROKE : "#D7DAE1";
+  const stroke = tone === "root" ? "none" : tone === "ai" ? AI_STROKE : "var(--color-node-line)";
   const color = tone === "root" ? "#FFFFFF" : tone === "ai" ? AI_INK : INK;
   return (
     <g className="lp-node" style={{ ["--d" as string]: `${delay}s` }}>
@@ -185,7 +185,7 @@ function Cell({
   const ai = tone === "ai";
   return (
     <g className="lp-node" style={{ ["--d" as string]: `${delay}s` }}>
-      <rect x={x} y={y} width={w} height={h} fill={ai ? AI_FILL : "#FFFFFF"} stroke={ai ? AI_STROKE : "#D7DAE1"} strokeWidth={1.5} />
+      <rect x={x} y={y} width={w} height={h} fill={ai ? AI_FILL : "#FFFFFF"} stroke={ai ? AI_STROKE : "var(--color-node-line)"} strokeWidth={1.5} />
       {lines.map((line, i) => (
         <text
           key={line}
@@ -206,8 +206,8 @@ function Cell({
 function Chip({ x, y, w, text, delay }: { x: number; y: number; w: number; text: string; delay: number }) {
   return (
     <g className="lp-node" style={{ ["--d" as string]: `${delay}s` }}>
-      <rect x={x} y={y} width={w} height={24} rx={12} fill={AI_FILL} stroke="#E6D8CF" strokeWidth={1} />
-      <text x={x + w / 2} y={y + 12} fill="#C2613F" fontSize={11} fontWeight={500} textAnchor="middle" dominantBaseline="central">
+      <rect x={x} y={y} width={w} height={24} rx={12} fill={AI_FILL} stroke="var(--color-accent-line)" strokeWidth={1} />
+      <text x={x + w / 2} y={y + 12} fill="var(--color-accent-hover)" fontSize={11} fontWeight={500} textAnchor="middle" dominantBaseline="central">
         {text}
       </text>
     </g>
@@ -221,7 +221,7 @@ function AiTag({
 }) {
   return (
     <g className="lp-node" style={{ ["--d" as string]: `${delay}s` }}>
-      <text x={x} y={y} fill="#C2613F" fontSize={11.5} fontWeight={600} textAnchor={anchor}>
+      <text x={x} y={y} fill="var(--color-accent-hover)" fontSize={11.5} fontWeight={600} textAnchor={anchor}>
         ✦ AI が補足
       </text>
     </g>
@@ -247,7 +247,7 @@ function Toggle({ cx, cy, delay }: { cx: number; cy: number; delay: number }) {
   return (
     <g className="lp-node" style={{ ["--d" as string]: `${delay}s` }}>
       <circle cx={cx} cy={cy} r={8} fill="#FFFFFF" stroke={AI_STROKE} strokeWidth={1.5} />
-      <line x1={cx - 3.5} y1={cy} x2={cx + 3.5} y2={cy} stroke="#C2613F" strokeWidth={1.5} strokeLinecap="round" />
+      <line x1={cx - 3.5} y1={cy} x2={cx + 3.5} y2={cy} stroke="var(--color-accent-hover)" strokeWidth={1.5} strokeLinecap="round" />
     </g>
   );
 }
