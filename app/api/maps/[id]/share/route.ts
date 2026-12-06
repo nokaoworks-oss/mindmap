@@ -100,10 +100,20 @@ export async function DELETE(_req: Request, { params }: Params) {
   const existing = await getOwnedMap(supabase, id);
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  const { error } = await createAdminClient()
+  const admin = createAdminClient();
+  const { error } = await admin
     .from("mindmaps")
     .update({ public_token: null, public_can_edit: false })
     .eq("id", id);
   if (error) return serverError(error);
+
+  // リンクを開いた人の記録(shared_access)も消す。
+  // 残しておくと「解除したつもりが解除されていない」状態になる ――
+  // 後で再び共有すると新しいトークンが発行され、ダッシュボードは
+  // 「shared_access にあって public_token が null でないもの」を出すので、
+  // 以前の閲覧者に新しいリンクが配られてしまう（編集を許していれば編集もできる）。
+  const { error: accessError } = await admin.from("shared_access").delete().eq("map_id", id);
+  if (accessError) return serverError(accessError);
+
   return NextResponse.json({ ok: true });
 }

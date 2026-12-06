@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/api/auth";
-import { planFor, canCreateMap, canImport } from "@/lib/plans";
+import { planFor, mapLimitFor, canImport } from "@/lib/plans";
 import { docSizeOk, clampTitle, serverError } from "@/lib/api/limits";
 import { rateLimit, tooManyRequests } from "@/lib/api/ratelimit";
 
@@ -33,18 +33,6 @@ export async function POST(req: Request) {
   const { data: profile } = await supabase.from("profiles").select("plan").eq("id", user.id).maybeSingle();
   const plan = planFor(profile?.plan);
 
-  const { count } = await supabase
-    .from("mindmaps")
-    .select("id", { count: "exact", head: true })
-    .eq("owner_id", user.id);
-
-  if (!canCreateMap(plan, count ?? 0)) {
-    return NextResponse.json(
-      { error: "PLAN_LIMIT", message: `${plan.name}プランで作成できるマップは${plan.maxMaps}件までです。` },
-      { status: 402 }
-    );
-  }
-
   const body = await req.json().catch(() => ({}));
 
   // doc を伴う作成＝インポート。インポートは Pro プラン限定なのでサーバー側で弾く。
@@ -61,18 +49,23 @@ export async function POST(req: Request) {
   }
 
   // INSERT 権限は authenticated から revoke 済み（migration 0006、上限の直叩き回避防止）。
-  // プランチェックを通過したここでのみ service_role で作成する。owner_id は必ず本人。
+  // 上限の判定と INSERT は **DB の中で不可分に** 行う（migration 0011）――
+  // ここで数えてから INSERT すると、同時に投げられた要求が全部その判定を
+  // 通り抜けて上限を超えられる。
   const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("mindmaps")
-    .insert({
-      owner_id: user.id,
-      title: clampTitle(body.title ?? "無題のマップ"),
-      doc: body.doc ?? { version: 1, root: { id: "root", text: "Central Topic", children: [] } },
-    })
-    .select("id")
-    .single();
+  const { data, error } = await admin.rpc("create_map_for_owner", {
+    p_user: user.id,
+    p_max: mapLimitFor(plan),
+    p_title: clampTitle(body.title ?? "無題のマップ"),
+    p_doc: body.doc ?? { version: 1, root: { id: "root", text: "Central Topic", children: [] } },
+  });
 
   if (error) return serverError(error);
+  if (!data?.ok) {
+    return NextResponse.json(
+      { error: "PLAN_LIMIT", message: `${plan.name}プランで作成できるマップは${plan.maxMaps}件までです。` },
+      { status: 402 }
+    );
+  }
   return NextResponse.json({ id: data.id });
 }

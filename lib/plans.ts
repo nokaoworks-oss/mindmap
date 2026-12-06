@@ -76,6 +76,17 @@ export function canCreateMap(plan: PlanLimits, currentCount: number): boolean {
   return plan.maxMaps === -1 || currentCount < plan.maxMaps;
 }
 
+/**
+ * DB 側（create_map_for_owner）へ渡す上限。-1 は無制限。
+ *
+ * 数えることと INSERT は DB の中で不可分に行う必要があるが、プランの数字は
+ * ここ 1 か所に置いたままにしたいので、SQL には値だけを渡す。
+ */
+export function mapLimitFor(plan: PlanLimits): number {
+  if (PLAN_LIMITS_DISABLED) return -1;
+  return plan.maxMaps;
+}
+
 export function canExport(plan: PlanLimits, format: PlanLimits["exportFormats"][number]): boolean {
   if (PLAN_LIMITS_DISABLED) return true;
   return plan.exportFormats.includes(format);
